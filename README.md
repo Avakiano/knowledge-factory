@@ -23,7 +23,7 @@ From any Hermes profile (no API keys, no pip dependencies, no author paths):
 hermes plugins install https://github.com/Avakiano/knowledge-factory.git
 ```
 
-The install is a URL install with Git provenance, so `hermes plugins pack export` can pin it to exact commit SHAs. Knowledge Factory arrives **educated by default**: `KF_KNOWLEDGE_BACKEND=wiki` and a local store under `~/.hermes/knowledge-factory/wiki` — no CLI, no network, no external account.
+The install is a URL install with Git provenance, so `hermes plugins pack export` can pin it to exact commit SHAs. Knowledge Factory comes **ready out of the box**: `KF_KNOWLEDGE_BACKEND=wiki` and a local store under `~/.hermes/knowledge-factory/wiki` — no CLI, no network, no external account.
 
 In automated/CI installs use `hermes plugins install <URL> --no-deps`: the plugin is downloaded but left **suspended (disabled)** until an operator enables it, and every `KF_*` path can be redirected to temp dirs.
 
