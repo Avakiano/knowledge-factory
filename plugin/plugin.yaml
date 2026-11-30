@@ -1,0 +1,176 @@
+name: knowledge-factory
+version: "0.1.0"
+description: "Deterministic, self-healing Knowledge Factory for Hermes"
+author: Knowledge Factory contributors
+license: MIT
+kind: backend
+requires_hermes: ">=0.21.5"
+platforms: []
+optional_env:
+  - name: KF_STORE_DIR
+    description: "Canonical flags directory (one JSON line per flag). Default: ~/.hermes/knowledge-factory/flags. Precedence: KF_STORE_DIR > KF_FLAG_DIR > KF_FLAGS_DIR."
+    password: false
+  - name: KF_FLAG_DIR
+    description: "Legacy alias of KF_STORE_DIR, accepted for compatibility."
+    password: false
+  - name: KF_FLAGS_DIR
+    description: "Legacy alias of KF_STORE_DIR, accepted for compatibility."
+    password: false
+  - name: KF_LEDGER
+    description: "Path to the curator's append-only ledger. Default: <store_dir>/_curator_ledger.jsonl."
+    password: false
+  - name: KF_HOME
+    description: "Default root for the other KF directories (skills, runs, external store, cron). Default: ~/.hermes/knowledge-factory."
+    password: false
+  - name: KF_SKILLS_DIR
+    description: "Skills tree the curator may patch. Default: <KF_HOME>/skills."
+    password: false
+  - name: KF_RECIPES_DIR
+    description: "Recipes shipped with the plugin. Default: <repo>/recipes (the plugin checkout)."
+    password: false
+  - name: KF_RUNS_DIR
+    description: "Where recipe runs are recorded. Default: <KF_HOME>/runs."
+    password: false
+  - name: KF_RECETARIO_PATH
+    description: "Location of tools/recetario.py. Default: the one shipped with the plugin (derived from the module)."
+    password: false
+  - name: KF_EXTERNAL_STORE_DIR
+    description: "Optional repository-backed store. Default: <KF_HOME>/external-store (written only when that backend is active)."
+    password: false
+  - name: KF_KNOWLEDGE_BACKEND
+    description: "Knowledge destination: wiki (aliases: markdown, filesystem, fs, llm-wiki) | external (optional repository adapter). Default: wiki."
+    password: false
+  - name: KF_KNOWLEDGE_STORE
+    description: "Store path according to the backend. Default: <KF_EXTERNAL_STORE_DIR> (external) or <KF_HOME>/wiki (wiki)."
+    password: false
+  - name: KF_STORE_SYNC_BIN
+    description: "Sync CLI for the repository backend. Default: the optional external backend identifier defined in the adapter."
+    password: false
+  - name: KF_CRON_JOBS
+    description: "Cron jobs.json. Default: <KF_HOME>/cron/jobs.json."
+    password: false
+  - name: KF_RULE_TEXT
+    description: "HARD RULE text injected each turn. Default: the plugin's epistemic rule (original in Spanish, English translation shipped)."
+    password: false
+  - name: KF_RULE_MOTIVO
+    description: "Reason recorded in the injection log. Default: default profile (COO lane)."
+    password: false
+  - name: KF_PROFILES
+    description: "CSV list of profiles where the HARD RULE applies. Default: default."
+    password: false
+  - name: KF_HOOK_ENABLED
+    description: "Set to 0 to disable HARD RULE injection (the plugin stays active). Default: 1."
+    password: false
+  - name: KF_PIPELINE_CMD
+    description: "Command substituted for {{pipeline}} in production recipes. No default: the recipe fails validation if not provided."
+    password: false
+  - name: KF_ENABLED
+    description: "Set to 0 to disable the flag_knowledge tool without uninstalling the plugin."
+    password: false
+  - name: KF_MAX_FLAGS_PER_SESSION
+    description: "Flag cap per session before the tool starts deduplicating aggressively (default 5)."
+    password: false
+  - name: KF_HERMES_BIN
+    description: "Hermes executable for doctor/install. Default: hermes from PATH."
+    password: false
+  - name: KF_PLUGIN_PATH
+    description: "Plugin path for doctor/install. Default: this module's directory."
+    password: false
+config_schema:
+  # Declaration of the KF_* variables for plugins.entries.knowledge-factory.settings.
+  # str types: the runtime exports them as environment variables (KF contract).
+  KF_STORE_DIR:
+    type: str
+    default: "~/.hermes/knowledge-factory/flags"
+    description: "Canonical flags directory; wins over KF_FLAG_DIR/KF_FLAGS_DIR."
+  KF_FLAG_DIR:
+    type: str
+    description: "Legacy alias of KF_STORE_DIR."
+  KF_FLAGS_DIR:
+    type: str
+    description: "Legacy alias of KF_STORE_DIR."
+  KF_LEDGER:
+    type: str
+    default: "<store_dir>/_curator_ledger.jsonl"
+    description: "Curator's append-only ledger."
+  KF_HOME:
+    type: str
+    default: "~/.hermes/knowledge-factory"
+    description: "Default home-relative root for plugin data."
+  KF_SKILLS_DIR:
+    type: str
+    default: "<KF_HOME>/skills"
+    description: "Skills tree the curator may patch."
+  KF_RECIPES_DIR:
+    type: str
+    default: "<plugin>/recipes"
+    description: "Recipes shipped with the plugin."
+  KF_RUNS_DIR:
+    type: str
+    default: "<KF_HOME>/runs"
+    description: "Recipe runs."
+  KF_RECETARIO_PATH:
+    type: str
+    default: "<plugin>/tools/recetario.py"
+    description: "Recipe tool (derived from the module, not from the author)."
+  KF_EXTERNAL_STORE_DIR:
+    type: str
+    default: "<KF_HOME>/external-store"
+    description: "Optional repository-backed store."
+  KF_KNOWLEDGE_BACKEND:
+    type: str
+    default: "wiki"
+    description: "wiki (markdown, filesystem, fs, llm-wiki) | external (optional repository adapter)."
+  KF_KNOWLEDGE_STORE:
+    type: str
+    default: "<KF_EXTERNAL_STORE_DIR> | <KF_HOME>/wiki"
+    description: "Store path according to the backend."
+  KF_STORE_SYNC_BIN:
+    type: str
+    description: "Sync CLI for the repository backend (derived from the adapter)."
+  KF_CRON_JOBS:
+    type: str
+    default: "<KF_HOME>/cron/jobs.json"
+    description: "Cron jobs.json."
+  KF_RULE_TEXT:
+    type: str
+    default: "HARD RULE WARNING (mandatory, not discretionary): ... (original in Spanish)"
+    description: "HARD RULE text injected every turn."
+  KF_RULE_MOTIVO:
+    type: str
+    default: "default profile (COO lane)"
+    description: "Reason recorded in the injection log."
+  KF_PROFILES:
+    type: str
+    default: "default"
+    description: "CSV of profiles where the HARD RULE applies."
+  KF_HOOK_ENABLED:
+    type: str
+    default: "1"
+    description: "0 disables HARD RULE injection."
+  KF_PIPELINE_CMD:
+    type: str
+    description: "Command for {{pipeline}} in production recipes (no default)."
+  KF_ENABLED:
+    type: str
+    default: "1"
+    description: "0 disables flag_knowledge without uninstalling the plugin."
+  KF_MAX_FLAGS_PER_SESSION:
+    type: str
+    default: "5"
+    description: "Flag cap per session."
+  KF_HERMES_BIN:
+    type: str
+    default: "hermes"
+    description: "Hermes executable for doctor/install."
+  KF_PLUGIN_PATH:
+    type: str
+    default: "<plugin>"
+    description: "Plugin path for doctor/install."
+provides_tools:
+  - flag_knowledge
+  - knowledge_flags
+  - knowledge_curate_plan
+  - knowledge_resolve
+provides_hooks:
+  - pre_llm_call

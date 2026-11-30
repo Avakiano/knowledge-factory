@@ -1,0 +1,17 @@
+name: ciclo-fabrica
+trigger:
+  keywords: [issue, pr, merge, pipeline, worktree, branch, factory]
+  lane: default
+  min_matches: 2
+techo_tokens: 900
+pasos:
+- id: 1
+  skill: opencode
+  hace: run the agent on the ticket
+  evidencia: .factory/agent.log
+  gate: agent returns DONE
+- id: 2
+  skill: code-review
+  hace: review the diff against the brief
+  evidencia: .factory/review.txt
+  gate: review LGTM

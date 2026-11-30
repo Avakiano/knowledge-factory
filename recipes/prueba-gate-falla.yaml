@@ -1,0 +1,19 @@
+name: prueba-gate-falla
+trigger:
+  keywords: [test, executor]
+  lane: default
+  min_matches: 1
+techo_tokens: 400
+pasos:
+- id: 1
+  skill: knowledge-flagging
+  hace: verify the gatekeeper can read the skills index
+  cmd: echo "step1 ok"
+  evidencia: runs/paso1.log
+  gate: contiene:NO-EXISTE-ESTO
+- id: 2
+  skill: session-close
+  hace: count the skills in the index
+  cmd: python -c "print('total skills ok')"
+  evidencia: runs/paso2.log
+  gate: rc=0

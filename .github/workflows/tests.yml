@@ -1,0 +1,50 @@
+name: tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  suite:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: install dependencies
+        run: pip install pyyaml
+
+      # the tools do not depend on fixed paths: everything is injected via env
+      - name: prepare test skill tree and test sync binary
+        shell: pwsh
+        run: |
+          # the repo recipes require these skills; the gatekeeper validates them in KF_SKILLS_DIR
+          $skills = @('demo-skill', 'session-close', 'knowledge-flagging',
+                      'opencode', 'code-review', 'delegated-work-verification')
+          foreach ($name in $skills) {
+            $dir = Join-Path '.ci/skills' $name
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            "---`nname: $name`ndescription: test skill for CI`n---`n# $name" |
+              Set-Content (Join-Path $dir 'SKILL.md')
+          }
+          # curator.apply_plan invokes the external-store sync: no real CLI on the runner.
+          # A substitute returning rc!=0 reproduces the local contract (DO NOT close the
+          # flag when publishing fails) without network or an external repo.
+          New-Item -ItemType Directory -Force -Path .ci/bin | Out-Null
+          "@echo off`nexit /b 1`n" | Set-Content .ci/bin/kf-store-sync.cmd
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:GITHUB_WORKSPACE '.ci/bin')
+
+      - name: full suite
+        env:
+          KF_SKILLS_DIR: ${{ github.workspace }}/.ci/skills
+          KF_RUNS_DIR: ${{ github.workspace }}/.ci/runs
+          KF_RECIPES_DIR: ${{ github.workspace }}/recipes
+          KF_EXTERNAL_STORE_DIR: ${{ github.workspace }}/.ci/external-store
+          KF_STORE_SYNC_BIN: kf-store-sync
+          KF_FLAGS_DIR: ${{ github.workspace }}/.ci/flags
+        run: python -m unittest discover -s tests -v

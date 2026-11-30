@@ -1,0 +1,12 @@
+name: prueba-parametros
+trigger:
+  keywords: [parameter, test-param]
+  min_matches: 2
+techo_tokens: 300
+pasos:
+- id: 1
+  skill: knowledge-flagging
+  hace: use a parameter from the turn
+  cmd: echo "issue={{issue}}"
+  evidencia: runs/p1.log
+  gate: contiene:issue=43

@@ -1,0 +1,30 @@
+# PRODUCTION RECIPE: full factory cycle (issue -> PR -> merge -> verification).
+# Requires parameters: repo and issue. Without them the executor aborts before step 1.
+name: ciclo-fabrica-produccion
+trigger:
+  keywords: [issue, pr, merge, pipeline, worktree, factory]
+  lane: default
+  min_matches: 2
+techo_tokens: 900
+pasos:
+- id: 1
+  skill: code-review
+  hace: verify the repo is clean before creating the worktree
+  cmd: git -C {{repo}} status --porcelain
+  evidencia: runs/preflight.log
+  gate: empty
+  timeout_s: 60
+- id: 2
+  skill: opencode
+  hace: run the factory on the ticket (agent, build, review, PR and merge)
+  cmd: "{{pipeline}} --repo {{repo}} --issue {{issue}} --engine agy --reviewer pi --merge squash"
+  evidencia: runs/pipeline.log
+  gate: contiene:[PIPELINE] OK
+  timeout_s: 3600
+- id: 3
+  skill: delegated-work-verification
+  hace: confirm the merge reached main
+  cmd: git -C {{repo}} log --oneline -1
+  evidencia: runs/merge.log
+  gate: rc=0
+  timeout_s: 60

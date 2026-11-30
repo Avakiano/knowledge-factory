@@ -1,0 +1,10 @@
+name: receta-rota
+trigger:
+  keywords: [x]
+techo_tokens: 2500
+pasos:
+- id: 1
+  skill: skil-que-no-existe
+  hace: something
+- id: 2
+  hace: something else
