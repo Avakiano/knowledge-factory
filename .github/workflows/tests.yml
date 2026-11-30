@@ -8,7 +8,11 @@ on:
 
 jobs:
   suite:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -20,10 +24,19 @@ jobs:
         run: pip install pyyaml
 
       # the tools do not depend on fixed paths: everything is injected via env
-      - name: prepare test skill tree and test sync binary
+      - name: prepare test skill tree (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          for name in demo-skill session-close knowledge-flagging opencode code-review delegated-work-verification; do
+            mkdir -p ".ci/skills/$name"
+            printf -- '---\nname: %s\ndescription: test skill for CI\n---\n# %s\n' "$name" "$name" > ".ci/skills/$name/SKILL.md"
+          done
+
+      - name: prepare test skill tree (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          # the repo recipes require these skills; the gatekeeper validates them in KF_SKILLS_DIR
           $skills = @('demo-skill', 'session-close', 'knowledge-flagging',
                       'opencode', 'code-review', 'delegated-work-verification')
           foreach ($name in $skills) {
@@ -32,9 +45,24 @@ jobs:
             "---`nname: $name`ndescription: test skill for CI`n---`n# $name" |
               Set-Content (Join-Path $dir 'SKILL.md')
           }
-          # curator.apply_plan invokes the external-store sync: no real CLI on the runner.
-          # A substitute returning rc!=0 reproduces the local contract (DO NOT close the
-          # flag when publishing fails) without network or an external repo.
+
+      # The curator invokes the external-store sync; no real CLI exists on runners.
+      # A shim returning rc!=0 reproduces the contract (never close a flag on failed
+      # publishing) on every OS: POSIX sh wrapper, Windows .cmd wrapper. Both are
+      # named kf-store-sync (no extension on Linux/macOS).
+      - name: prepare sync stub (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p .ci/bin
+          printf -- '#!/bin/sh\nexit 1\n' > .ci/bin/kf-store-sync
+          chmod +x .ci/bin/kf-store-sync
+          echo "$GITHUB_WORKSPACE/.ci/bin" >> "$GITHUB_PATH"
+
+      - name: prepare sync stub (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
           New-Item -ItemType Directory -Force -Path .ci/bin | Out-Null
           "@echo off`nexit /b 1`n" | Set-Content .ci/bin/kf-store-sync.cmd
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:GITHUB_WORKSPACE '.ci/bin')

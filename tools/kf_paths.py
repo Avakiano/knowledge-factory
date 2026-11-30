@@ -8,7 +8,7 @@ subdirectorio del home del usuario (KF_HOME, default ~/.hermes/knowledge-factory
 Precedencia (de mayor a menor):
 
     KF_STORE_DIR  >  KF_FLAG_DIR  >  KF_FLAGS_DIR  >  <KF_HOME>/flags
-    KF_RECETARIO_PATH > <modulo>/recetario.py | <raiz>/tools/recetario.py
+    KF_RECIPES_PATH > KF_RECETARIO_PATH (legacy alias) > <modulo>/recetario.py | <raiz>/tools/recetario.py
     KF_PLUGIN_PATH > directorio que contiene el plugin (derivado del modulo)
     KF_HERMES_BIN  >  "hermes" (PATH)
     KF_CRON_JOBS   >  <KF_HOME>/cron/jobs.json
@@ -108,8 +108,8 @@ def runs_dir() -> str:
 
 
 def recetario_path() -> str:
-    """Ruta al ejecutor de recetas: KF_RECETARIO_PATH o derivada del modulo."""
-    v = _limpio("KF_RECETARIO_PATH")
+    """Recipe tool path: KF_RECIPES_PATH canonical, KF_RECETARIO_PATH legacy."""
+    v = _primero(("KF_RECIPES_PATH", "KF_RECETARIO_PATH"))
     if v:
         return os.path.abspath(v)
     encontrado = _existe_alguno((

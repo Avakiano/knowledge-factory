@@ -98,7 +98,7 @@ class TestContractoResultado(unittest.TestCase):
 class TestHardRuleMultitenant(unittest.TestCase):
     """El HARD RULE es configuracion del tenant, no un carril horneado."""
 
-    _VARS = ("KF_RULE_TEXT", "KF_RULE_MOTIVO", "KF_PROFILES", "KF_HOOK_ENABLED",
+    _VARS = ("KF_RULE_TEXT", "KF_RULE_REASON", "KF_RULE_MOTIVO", "KF_PROFILES", "KF_HOOK_ENABLED",
              "KF_STORE_DIR", "HERMES_PROFILE")
 
     def setUp(self):
@@ -133,6 +133,16 @@ class TestHardRuleMultitenant(unittest.TestCase):
             filas += [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
         self.assertTrue(filas)
         self.assertEqual(filas[-1]["motivo"], "motivo del tenant")
+
+    def test_reason_canonical_gana_al_alias_en_el_log(self):
+        os.environ["KF_RULE_MOTIVO"] = "alias value"
+        os.environ["KF_RULE_REASON"] = "canonical value"
+        kf_plugin._on_pre_llm()
+        import glob
+        filas = []
+        for p in glob.glob(os.path.join(self.tmp, "inyecciones-*.jsonl")):
+            filas += [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
+        self.assertEqual(filas[-1]["motivo"], "canonical value")
 
     def test_kf_profiles_reemplaza_la_deteccion_del_carril_coo(self):
         os.environ["KF_PROFILES"] = "ops,Default"

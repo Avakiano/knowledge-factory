@@ -389,8 +389,11 @@ class TestBanderas(Base):
             archivos += [os.path.join(raiz, n) for n in nombres]
         self.assertEqual(len(archivos), 1)
         self.assertTrue(archivos[0].endswith(".jsonl"))
-        self.assertTrue(archivos[0].startswith(os.path.normcase(self.flags_store).lower()) or
-                        os.path.normcase(archivos[0]).startswith(os.path.normcase(self.flags_store).lower()),
+        # macOS tempdirs live under /var/folders, a symlink to /private/var/folders:
+        # compare resolved paths so the same tempdir matches on every OS.
+        real_store = os.path.normcase(os.path.realpath(self.flags_store)).lower()
+        real_file = os.path.normcase(os.path.realpath(archivos[0])).lower()
+        self.assertTrue(real_file.startswith(real_store + os.sep),
                         "la bandera se escribio fuera del tempdir: %s" % archivos[0])
 
     def test_add_rechaza_deficit_corto(self):

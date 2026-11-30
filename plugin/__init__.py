@@ -53,7 +53,9 @@ def _recetario_default() -> str:
 
 
 _TOOLSET = "knowledge"
-RECETARIO = os.path.abspath(os.environ.get("KF_RECETARIO_PATH") or _recetario_default())
+RECETARIO = os.path.abspath(
+    (os.environ.get("KF_RECIPES_PATH") or os.environ.get("KF_RECETARIO_PATH") or "").strip()
+    or _recetario_default())
 _DEFAULT_DIR = os.path.join(os.path.expanduser("~"), ".hermes", "knowledge-factory", "flags")
 _KINDS = ["gap", "stale", "wrong", "missing_access"]
 
@@ -369,7 +371,7 @@ def _receta_para(user_message: str) -> str:
                RECETARIO, d.get("archivo", "")))
 
 # Configurable HARD RULE: it is the core of the hook, but NOT author-owned.
-# KF_RULE_TEXT / KF_RULE_MOTIVO / KF_PROFILES / KF_HOOK_ENABLED govern it all.
+# KF_RULE_TEXT / KF_RULE_REASON / KF_PROFILES / KF_HOOK_ENABLED govern it all.
 DEFAULT_RULE_TEXT = (
     "HARD RULE WARNING (mandatory, not discretionary):\n"
     "Do not end the turn with a question about your own work\n"
@@ -380,7 +382,7 @@ DEFAULT_RULE_TEXT = (
     "commercial/business scope, or a name to be coined.\n"
     "(original in Spanish)"
 )
-DEFAULT_RULE_MOTIVO = "default profile (COO lane)"
+DEFAULT_RULE_REASON = "tenant default"
 DEFAULT_PROFILES = "default"
 HARD_RULE = DEFAULT_RULE_TEXT  # compatibility alias (default value)
 
@@ -398,7 +400,12 @@ def _rule_text() -> str:
 
 
 def _rule_motivo() -> str:
-    return _env_texto("KF_RULE_MOTIVO", DEFAULT_RULE_MOTIVO).replace("\n", " ")[:200]
+    """Reason for the injection log. KF_RULE_REASON is canonical;
+    KF_RULE_MOTIVO is a silent legacy alias."""
+    raw = _env_texto("KF_RULE_REASON", "")
+    if not raw:
+        raw = _env_texto("KF_RULE_MOTIVO", DEFAULT_RULE_REASON)
+    return raw.replace("\n", " ")[:200]
 
 
 def _hook_enabled() -> bool:
@@ -426,7 +433,7 @@ def _current_profile(kwargs: dict | None = None) -> str:
 
 
 def _profile_allowed(kwargs: dict | None = None) -> bool:
-    """KF_PROFILES replaces the hardcoded COO-lane detection."""
+    """KF_PROFILES replaces hardcoded profile-lane detection."""
     perfiles = _profiles()
     return "*" in perfiles or _current_profile(kwargs) in perfiles
 

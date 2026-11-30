@@ -154,6 +154,31 @@ class HardRule(unittest.TestCase):
             self.assertEqual(out["rule"], "regla\npropia")
             self.assertEqual(out["motivo"], "motivo del tenant")
 
+    def test_reason_canonical_precede_y_alias_silencioso(self):
+        with tempfile.TemporaryDirectory() as home:
+            base = probe({"KF_HOME": home})
+            self.assertEqual(base["motivo"], "tenant default")
+            alias = probe({"KF_HOME": home, "KF_RULE_MOTIVO": "alias value"})
+            self.assertEqual(alias["motivo"], "alias value")
+            canon = probe({"KF_HOME": home, "KF_RULE_MOTIVO": "alias value",
+                           "KF_RULE_REASON": "canonical value"})
+            self.assertEqual(canon["motivo"], "canonical value")
+
+    def test_recetario_path_canonical_y_alias(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as d:
+            canon = os.path.join(d, "canon.py")
+            alias = os.path.join(d, "alias.py")
+            for p in (canon, alias):
+                with open(p, "w", encoding="utf-8") as fh:
+                    fh.write("# stub\n")
+            out = probe({"KF_HOME": home, "KF_RECIPES_PATH": canon,
+                         "KF_RECETARIO_PATH": alias})
+            self.assertEqual(os.path.normcase(out["kp_recetario"]), os.path.normcase(canon))
+            self.assertEqual(os.path.normcase(out["plugin_recetario"]), os.path.normcase(canon))
+            out = probe({"KF_HOME": home, "KF_RECETARIO_PATH": alias})
+            self.assertEqual(os.path.normcase(out["kp_recetario"]), os.path.normcase(alias))
+            self.assertEqual(os.path.normcase(out["plugin_recetario"]), os.path.normcase(alias))
+
 
 class SinRutasDelAutor(unittest.TestCase):
     def test_codigo_y_manifiesto_sin_rutas_del_autor(self):

@@ -4,7 +4,7 @@ Turn Hermes's skill catalog into a deterministic, self-healing Knowledge Factory
 Explicit deficit flagging, anti-sprawl nightly curation, and gate-checked YAML recipes — zero latency on the turn, zero skill bloat.
 
 [![CI](https://github.com/Avakiano/knowledge-factory/actions/workflows/tests.yml/badge.svg)](https://github.com/Avakiano/knowledge-factory/actions/workflows/tests.yml)
-[![tests](https://img.shields.io/badge/tests-95%20passing-brightgreen)](#development)
+[![tests](https://img.shields.io/badge/tests-98%20passing-brightgreen)](#development)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Hermes Agent Plug-in](https://img.shields.io/badge/Hermes%20Agent-Plug--in-7C3AED.svg)](https://hermes-agent.nousresearch.com/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
@@ -23,13 +23,42 @@ From any Hermes profile (no API keys, no pip dependencies, no author paths):
 hermes plugins install https://github.com/Avakiano/knowledge-factory.git
 ```
 
-The install is a URL install with Git provenance, so `hermes plugins pack export` can pin it to exact commit SHAs. Knowledge Factory arrives **educated by default**: `KF_KNOWLEDGE_BACKEND=wiki` and a local store under `~/.hermes/knowledge-factory/wiki` — no CLI, no network, no external account. A companion wiki plugin, if you already have one, can add search/lint/ingest tools over your store; it is optional and not required for KF to work.
+The install is a URL install with Git provenance, so `hermes plugins pack export` can pin it to exact commit SHAs. Knowledge Factory arrives **educated by default**: `KF_KNOWLEDGE_BACKEND=wiki` and a local store under `~/.hermes/knowledge-factory/wiki` — no CLI, no network, no external account.
 
 In automated/CI installs use `hermes plugins install <URL> --no-deps`: the plugin is downloaded but left **suspended (disabled)** until an operator enables it, and every `KF_*` path can be redirected to temp dirs.
 
+## Quickstart
+
+```bash
+git clone https://github.com/Avakiano/knowledge-factory.git && cd knowledge-factory
+export KF_STORE_DIR=./flags KF_HOME=./kf-home KF_KNOWLEDGE_BACKEND=wiki KF_KNOWLEDGE_STORE=./kf-home/wiki
+python -m unittest discover -s tests -v
+hermes plugins validate .
+```
+
+`hermes plugins validate .` is the single official validation command. The `plugin/` and
+`plugin.yaml` copies exist because Hermes URL installs load the plugin from a dedicated
+`plugin/` directory; deploys sync the root files into those copies. No hardcoded author paths,
+no required external CLI: with `KF_KNOWLEDGE_BACKEND=wiki` the curator writes Markdown into
+`KF_KNOWLEDGE_STORE/wiki/` (categories: `people`, `companies`, `ops`, `architecture`, `entities`,
+`concepts`, `comparisons`, `syntheses`) with portable frontmatter.
+
+To publish through a repository-backed store instead, point the adapter at your own repo and, if needed, override the sync CLI:
+
+```bash
+export KF_KNOWLEDGE_BACKEND=external KF_KNOWLEDGE_STORE=/path/to/your/repo
+export KF_EXTERNAL_STORE_DIR=/path/to/your/repo KF_STORE_SYNC_BIN=your-sync-cli
+# the repo must have pages/; the curator commits and syncs, and closes the flag only on success.
+```
+
+All paths default to a home-relative root (`~/.hermes/knowledge-factory`), overridable by env; the recipes and plugin code that ship with the plugin are derived from the module location. Flags live in `KF_STORE_DIR` (default `~/.hermes/knowledge-factory/flags`). `KF_FLAG_DIR`/`KF_FLAGS_DIR` remain aliases, in that precedence order.
+
+Full guide: [docs/STEP-BY-STEP-GUIDE.md](docs/STEP-BY-STEP-GUIDE.md). Contract and design decisions:
+[docs/CONTRACT-KF.md](docs/CONTRACT-KF.md).
+
 ## Works with any Markdown wiki
 
-Knowledge Factory is **standalone out of the box**: it writes curated Markdown into `KF_KNOWLEDGE_STORE`, with no companion plugin, CLI, network or account required. Point `KF_KNOWLEDGE_STORE` at the root of **any Markdown wiki** you already use and set `KF_WIKI_VENTURE` to tag pages with a `venture` value. The emitted pages use portable frontmatter (`type`, `venture`, `status`, `updated`, `sources`). A companion wiki plugin (private, on request) is entirely optional and only adds search/lint/ingest tooling. The `external` adapter remains available as an opt-in alternative (see [Tested with LLM Wiki](#tested-with-llm-wiki)).
+Knowledge Factory is **standalone out of the box**: it writes curated Markdown into `KF_KNOWLEDGE_STORE`, with no companion plugin, CLI, network or account required. It works with any compatible Markdown/FTS5 knowledge store (KF_KNOWLEDGE_STORE). Point `KF_KNOWLEDGE_STORE` at the root of **any Markdown wiki** you already use and set `KF_WIKI_VENTURE` to tag pages with a `venture` value. The emitted pages use portable frontmatter (`type`, `venture`, `status`, `updated`, `sources`). The `external` adapter remains available as an opt-in alternative (see [Tested with LLM Wiki](#tested-with-llm-wiki)).
 
 ## Why install this if Hermes already has a Learning Loop & Curator?
 
@@ -66,6 +95,9 @@ whichever compiled wiki you already have; this plugin writes to any of them (see
 ## Tested with LLM Wiki
 
 Real end-to-end run on 2026-11-30, against a **temporary clone** of an LLM Wiki repo (the live data wiki was never touched). Both adapters were exercised with the same flag → plan → real-curator → verification flow. Output truncated to the essential lines; paths shortened to `<tmp>`. Command arguments and tool output below are shown in English.
+
+<details>
+<summary>View full E2E run (traces, lint, commits and flag closure)</summary>
 
 **Recommended path — backend `wiki` (no CLI, no git, no network).** Store = clone root, so the page lands in the clone's `wiki/concepts/`:
 
@@ -122,58 +154,26 @@ $ cat <tmp>/flags/2026-11.jsonl | tail -1
 
 Both flags closed **only** after successful publication; the wiki run needed no external CLI and the external run committed + synced before closing. See [docs/CONTRACT-KF.md](docs/CONTRACT-KF.md) §3.4 for the single closure contract.
 
-## QUICKSTART (3 commands, any machine)
-
-```bash
-git clone https://github.com/Avakiano/knowledge-factory.git && cd knowledge-factory
-export KF_STORE_DIR=./flags KF_HOME=./kf-home KF_KNOWLEDGE_BACKEND=wiki KF_KNOWLEDGE_STORE=./kf-home/wiki
-python -m unittest discover -s tests -v && hermes plugins validate . && hermes plugins enable knowledge-factory
-```
-
-That's it. No hardcoded author paths, no required external CLI: with `KF_KNOWLEDGE_BACKEND=wiki` the curator writes Markdown into `KF_KNOWLEDGE_STORE/wiki/` (categories: `people`, `companies`, `ops`, `architecture`, `entities`, `concepts`, `comparisons`, `syntheses`) with frontmatter compatible with the llm-wiki format.
-
-To publish through a repository-backed store instead, point the adapter at your own repo and, if needed, override the sync CLI:
-
-```bash
-export KF_KNOWLEDGE_BACKEND=external KF_KNOWLEDGE_STORE=/path/to/your/repo
-export KF_EXTERNAL_STORE_DIR=/path/to/your/repo KF_STORE_SYNC_BIN=your-sync-cli
-# the repo must have pages/; the curator commits and syncs, and closes the flag only on success.
-```
-
-All paths default to a home-relative root (`~/.hermes/knowledge-factory`), overridable by env; the recipes and plugin code that ship with the plugin are derived from the module location. Flags live in `KF_STORE_DIR` (default `~/.hermes/knowledge-factory/flags`). `KF_FLAG_DIR`/`KF_FLAGS_DIR` remain aliases, in that precedence order.
-
-Full guide: [docs/STEP-BY-STEP-GUIDE.md](docs/STEP-BY-STEP-GUIDE.md). Contract and design decisions:
-[docs/CONTRACT-KF.md](docs/CONTRACT-KF.md).
+</details>
 
 ## The HARD RULE is tenant-owned (and disclosable)
 
 Every turn, before the model call, the `pre_llm_call` hook injects one context block. Its first
-part is a **HARD RULE** that is *yours*, not hardcoded behavior you cannot see. The text below is
-the English translation of the shipped default rule (original in Spanish):
-
-> **HARD RULE WARNING (mandatory, not discretionary):**
-> Do not end the turn with a question about your own work
-> ("should I apply?", "should I continue?", "route 1, 2 or 3?", "restart?").
-> Long or multi-step work (>10 min) goes to `delegate_task` in the background
-> without asking permission. Finish with: result + evidence + next step already
-> running. Ask only about platform, irreversible deletion, credentials,
-> commercial/business scope, or a name to be coined.
-> *(original in Spanish)*
-
-1. **`HARD_RULE`** — by default: never end the turn asking about your own work ("should I apply?",
-   "route 1, 2 or 3?"); long/multi-step work goes to `delegate_task` in background without asking;
-   finish with result + evidence + next step already running; ask only about platform, irreversible
-   deletion, credentials, commercial scope, or a name to be coined.
-2. **Nudge** — if knowledge is missing or stale, use `flag_knowledge` before improvising; shows up
-   to 3 open flags.
-3. **First turn only** — a recipe suggestion when the message matches a trigger.
+part is a **HARD RULE** that is *yours*, not hardcoded behavior you cannot see: never end the turn
+asking about your own work ("should I apply?", "route 1, 2 or 3?"); send long/multi-step work to
+`delegate_task` in the background without asking; finish with result + evidence + next step already
+running; ask only about platform, irreversible deletion, credentials, commercial scope, or a name
+to be coined. The shipped default is English (the original Spanish wording is preserved in the
+source). The block also carries a **Nudge** to use `flag_knowledge` when knowledge is missing or
+stale (up to 3 open flags), and on the first turn only, a recipe suggestion when the message
+matches a trigger.
 
 Configuration of the rule (all in `plugin.yaml` / `config_schema`):
 
 | Variable | Default | Effect |
 |---|---|---|
 | `KF_RULE_TEXT` | the rule above (also exported as `DEFAULT_RULE_TEXT` / `HARD_RULE`) | exact text injected each turn; `\n` is honored |
-| `KF_RULE_MOTIVO` | `default profile (COO lane)` | reason recorded in the injection log |
+| `KF_RULE_REASON` | `tenant default` | reason recorded in the injection log; `KF_RULE_MOTIVO` is a silent legacy alias |
 | `KF_PROFILES` | `default` | CSV of profiles where the rule applies; replaces hardcoded lane detection |
 | `KF_HOOK_ENABLED` | `1` | set **`0`** to stop injecting the rule (the plugin's tools still work) |
 
@@ -192,7 +192,7 @@ them at import time.
 | `KF_SKILLS_DIR` | `<KF_HOME>/skills` | skills tree the curator may patch |
 | `KF_RECIPES_DIR` | `<plugin>/recipes` | recipes shipped with the plugin |
 | `KF_RUNS_DIR` | `<KF_HOME>/runs` | recipe runs |
-| `KF_RECETARIO_PATH` | `<plugin>/tools/recetario.py` | recipe tool, derived from the module |
+| `KF_RECIPES_PATH` | `<plugin>/tools/recetario.py` | recipe tool, derived from the module; `KF_RECETARIO_PATH` is a silent legacy alias |
 | `KF_EXTERNAL_STORE_DIR` | `<KF_HOME>/external-store` | optional repository-backed store |
 | `KF_STORE_SYNC_BIN` | adapter default | sync CLI used by the external backend |
 | `KF_CRON_JOBS` | `<KF_HOME>/cron/jobs.json` | cron registration |
@@ -230,12 +230,14 @@ Plus `tools/curator.py` (nightly) and `tools/recetario.py` (recipe validator/exe
 
 ```bash
 python -m unittest discover -s tests -v
-hermes plugins validate plugin
+hermes plugins validate .
 ```
 
-Live repo↔deployment dedup is opt-in (`KF_TEST_LIVE_DEDUP=1`) and never runs in CI; the default
-suite compares only the versioned copies inside this repository. Deploys sync the root
-`__init__.py` to `plugin/__init__.py` and `plugin.yaml` to `plugin/plugin.yaml`.
+`hermes plugins validate .` is the single official validation command. Live repo↔deployment dedup
+is opt-in (`KF_TEST_LIVE_DEDUP=1`) and never runs in CI; the default suite compares only the
+versioned copies inside this repository. The root `__init__.py` and `plugin.yaml` are synced to
+`plugin/__init__.py` and `plugin/plugin.yaml` because Hermes URL installs load the plugin from
+its own `plugin/` directory.
 
 ## Method and license
 

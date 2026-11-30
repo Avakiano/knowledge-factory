@@ -31,8 +31,8 @@ optional_env:
   - name: KF_RUNS_DIR
     description: "Where recipe runs are recorded. Default: <KF_HOME>/runs."
     password: false
-  - name: KF_RECETARIO_PATH
-    description: "Location of tools/recetario.py. Default: the one shipped with the plugin (derived from the module)."
+  - name: KF_RECIPES_PATH
+    description: "Location of tools/recetario.py (canonical). Default: the one shipped with the plugin (derived from the module). KF_RECETARIO_PATH is a silent legacy alias."
     password: false
   - name: KF_EXTERNAL_STORE_DIR
     description: "Optional repository-backed store. Default: <KF_HOME>/external-store (written only when that backend is active)."
@@ -52,8 +52,8 @@ optional_env:
   - name: KF_RULE_TEXT
     description: "HARD RULE text injected each turn. Default: the plugin's epistemic rule (original in Spanish, English translation shipped)."
     password: false
-  - name: KF_RULE_MOTIVO
-    description: "Reason recorded in the injection log. Default: default profile (COO lane)."
+  - name: KF_RULE_REASON
+    description: "Reason recorded in the injection log (canonical). Default: tenant default. KF_RULE_MOTIVO is a silent legacy alias."
     password: false
   - name: KF_PROFILES
     description: "CSV list of profiles where the HARD RULE applies. Default: default."
@@ -109,10 +109,10 @@ config_schema:
     type: str
     default: "<KF_HOME>/runs"
     description: "Recipe runs."
-  KF_RECETARIO_PATH:
+  KF_RECIPES_PATH:
     type: str
     default: "<plugin>/tools/recetario.py"
-    description: "Recipe tool (derived from the module, not from the author)."
+    description: "Recipe tool (canonical; derived from the module). KF_RECETARIO_PATH is a silent legacy alias."
   KF_EXTERNAL_STORE_DIR:
     type: str
     default: "<KF_HOME>/external-store"
@@ -136,10 +136,10 @@ config_schema:
     type: str
     default: "HARD RULE WARNING (mandatory, not discretionary): ... (original in Spanish)"
     description: "HARD RULE text injected every turn."
-  KF_RULE_MOTIVO:
+  KF_RULE_REASON:
     type: str
-    default: "default profile (COO lane)"
-    description: "Reason recorded in the injection log."
+    default: "tenant default"
+    description: "Reason recorded in the injection log (canonical; KF_RULE_MOTIVO is a silent legacy alias)."
   KF_PROFILES:
     type: str
     default: "default"

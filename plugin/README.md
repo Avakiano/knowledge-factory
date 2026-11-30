@@ -23,7 +23,7 @@ URL install with Git provenance (pinnable with `hermes plugins pack export`). KF
 
 ## Works with any Markdown wiki
 
-KF is **standalone out of the box**: its `wiki` adapter writes `<KF_KNOWLEDGE_STORE>/wiki/<category>/<slug>.md` with portable frontmatter into any Markdown wiki you already use; point `KF_KNOWLEDGE_STORE` at that wiki root and use `KF_WIKI_VENTURE` to tag pages. No companion plugin is required — a companion wiki plugin is optional (private, on request) and only adds search/lint/ingest tooling. The `external` adapter remains an opt-in alternative.
+KF is **standalone out of the box**: its `wiki` adapter writes `<KF_KNOWLEDGE_STORE>/wiki/<category>/<slug>.md` with portable frontmatter into any Markdown wiki you already use; point `KF_KNOWLEDGE_STORE` at that wiki root and use `KF_WIKI_VENTURE` to tag pages. No companion plugin is required. The `external` adapter remains an opt-in alternative.
 
 ```bash
 hermes plugins validate .    # local checkout validation
