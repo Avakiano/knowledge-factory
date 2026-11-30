@@ -1,4 +1,4 @@
-name: receta-rota
+name: broken-recipe
 trigger:
   keywords: [x]
 techo_tokens: 2500

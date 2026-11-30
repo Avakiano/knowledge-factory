@@ -25,7 +25,7 @@ os.environ.setdefault("KF_RUNS_DIR", os.path.join(_SUITE_TMP, "runs"))
 os.environ.setdefault("KF_EXTERNAL_STORE_DIR", os.path.join(_SUITE_TMP, "external-store"))
 os.environ.setdefault("KF_RECIPES_DIR", os.path.join(_REPO, "recipes"))
 os.environ.setdefault("KF_CRON_JOBS", os.path.join(_SUITE_TMP, "cron", "jobs.json"))
-os.environ.setdefault("KF_RECIPES_PATH", os.path.join(_REPO, "tools", "recetario.py"))
+os.environ.setdefault("KF_RECIPES_PATH", os.path.join(_REPO, "tools", "recipe_tool.py"))
 
 # Recetas de prueba exigen skills existentes: la suite las crea en su propio
 # tempdir (el workflow de CI ademas crea .ci/skills para el runner).

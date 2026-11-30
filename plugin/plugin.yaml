@@ -32,7 +32,7 @@ optional_env:
     description: "Where recipe runs are recorded. Default: <KF_HOME>/runs."
     password: false
   - name: KF_RECIPES_PATH
-    description: "Location of tools/recetario.py (canonical). Default: the one shipped with the plugin (derived from the module). KF_RECETARIO_PATH is a silent legacy alias."
+    description: "Location of tools/recipe_tool.py (canonical). Default: the one shipped with the plugin (derived from the module). KF_RECETARIO_PATH is a silent legacy alias."
     password: false
   - name: KF_EXTERNAL_STORE_DIR
     description: "Optional repository-backed store. Default: <KF_HOME>/external-store (written only when that backend is active)."
@@ -111,7 +111,7 @@ config_schema:
     description: "Recipe runs."
   KF_RECIPES_PATH:
     type: str
-    default: "<plugin>/tools/recetario.py"
+    default: "<plugin>/tools/recipe_tool.py"
     description: "Recipe tool (canonical; derived from the module). KF_RECETARIO_PATH is a silent legacy alias."
   KF_EXTERNAL_STORE_DIR:
     type: str

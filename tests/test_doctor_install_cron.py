@@ -86,7 +86,7 @@ class Base(unittest.TestCase):
             return Resp(0, "Validation passed.")
         if "cron" in cmd and "runs" in cmd:
             return Resp(0, "run 1: completed 2026-11-29 01:41")
-        if "recetario" in cmd:
+        if "recipe_tool" in cmd:
             return Resp(0, '{"ok": true}')
         return Resp(0, "usage: tool --help")  # --help de herramientas
 

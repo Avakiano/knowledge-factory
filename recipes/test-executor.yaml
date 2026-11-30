@@ -1,4 +1,4 @@
-name: prueba-ejecutor
+name: test-executor
 trigger:
   keywords: [test, executor]
   lane: default

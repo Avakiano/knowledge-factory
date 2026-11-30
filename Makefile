@@ -23,4 +23,4 @@ curaduria:          ## plan + aplicacion de la curaduria (backend configurable)
 	$(PY) tools/curator.py --apply --dry-run
 
 disparo:            ## que receta corresponde a un texto (uso: make disparo T="...")
-	$(PY) tools/recetario.py --match "$(T)"
+	$(PY) tools/recipe_tool.py --match "$(T)"

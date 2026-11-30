@@ -1,4 +1,4 @@
-name: ciclo-fabrica
+name: demo-cycle
 trigger:
   keywords: [issue, pr, merge, pipeline, worktree, branch, factory]
   lane: default

@@ -1,6 +1,6 @@
 # PRODUCTION RECIPE: full factory cycle (issue -> PR -> merge -> verification).
 # Requires parameters: repo and issue. Without them the executor aborts before step 1.
-name: ciclo-fabrica-produccion
+name: production-cycle
 trigger:
   keywords: [issue, pr, merge, pipeline, worktree, factory]
   lane: default

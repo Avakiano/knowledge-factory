@@ -72,11 +72,14 @@ pasos:
     evidencia: <file/output proving the step ran>
     gate: <measurable boolean condition>   # on failure the recipe stops and raises a flag
 cierre:
-  bandera_si_falla: true
+  flag_on_failure: true
   escribe_en: skill | store
 ```
 Rule: **every step cites a skill that already exists**. A recipe that invents steps without a skill
 is an unsupported plan: it is rejected at validation.
+
+Legacy key: `cierre.bandera_si_falla` is read silently as an alias of
+`cierre.flag_on_failure` (backward compatibility; no output or behavior change).
 
 ### 3.3 Injection log (`inyecciones-<month>.jsonl`)
 The equivalent of a sandbox-equipped stack's reasoning log: what was injected, how much, on which
@@ -162,60 +165,15 @@ flag -> page -> store sync -> search circuit.
 
 ---
 
-## 8. Code mode and Starlark: the recipe is the IR, code is the compilation
+## 8. Why declarative recipes instead of code mode
 
-Verified sources: Cloudflare's blog *Code Mode: the better way to use MCP* (2025-09-26,
-https://blog.cloudflare.com/code-mode/) and sandboxed-stack practice (Starlark in Go).
-
-What the Cloudflare article states that applies to us verbatim:
-
-> *"The approach really shines when an agent needs to string together multiple calls."*
-
-That is exactly our case: a sequence of skills. The difference is the executor.
-
-| | Sandboxed stack (today) | Hermes / KF (contract) |
-|---|---|---|
-| Plan artifact | model-written **Starlark** code | **YAML recipe** |
-| Executor | in-process Starlark sandbox | recipe executor's Python interpreter |
-| Access | per-turn `predeclared` + capability allowlist | skills declared per step, validated against the index |
-| Output | `output` or printed text | `evidencia` per step (path or structure) |
-| Ceiling | per execution + per turn | per step + per recipe (`techo_tokens`) |
-
-**Contract thesis:** recipe and code do not compete — they are the same plan in two forms.
-The recipe is the IR (portable, diffable, auditable, human-reviewable). The code is that IR
-compiled for a sandboxed environment. One day a sandboxed stack may execute the recipe by
-compiling it to Starlark; today Hermes interprets it.
-
-### The five sandbox laws the recipe inherits
-
-1. **Scope is access control, not a blacklist.** A step may cite only a skill that exists in the
-   index; a recipe that invents a skill-less step is rejected at validation.
-2. **The output contract is fulfilled by accepting what the executor DID.** Not "the `evidence`
-   variable": `evidencia` may be a path that exists or a structure with fields; if the step left
-   neither, the step FAILED even if it "finished well".
-3. **Double ceiling.** Per step (what that step may add) and per recipe (`techo_tokens`). A single
-   ceiling is evaded with many small steps.
-4. **Deterministic order and index-based partials.** Steps are consolidated by pre-assigned `id`,
-   not by completion order: two identical runs must produce the same log.
-5. **Per-step cancellation.** A hung step cannot block the whole recipe: per-step timeout and
-   the rest continues with a typed error in its slot.
-
-### What the recipe does NOT copy from code mode (and why)
-
-- **No arbitrary code execution.** Hermes has no sandbox; allowing the recipe to run code removes
-  the only guarantee we have today (the interpreter calls only registered skills).
-- **No need for isolates or bindings.** Isolation comes from each step being a skill with its own
-  contract, not a free-floating code fragment.
-- **It does not replace the agent.** The recipe orders what is repetitive; the turn still decides what is new.
-
-### Additional acceptance criteria
-
-| # | Criterion | Measurement |
-|---|---|---|
-| 7 | The recipe is portable across executors | the same recipe runs interpreted and (in future) compiled to Starlark without changing the YAML |
-| 8 | A step without evidence is marked failed | the step log says `evidencia: null` and the recipe raises a flag |
-
----
+Cloudflare's *Code Mode: the better way to use MCP* (2025-09-26,
+https://blog.cloudflare.com/code-mode/) is prior art for using a generated program as the plan: an
+agent composes catalog calls in code, and the sandbox executes that code as an auditable artifact.
+Knowledge Factory takes the same motivation but keeps the artifact declarative: a YAML recipe is
+the portable, diffable and human-reviewable representation of the same sequencing need, and it runs
+without a sandbox (Starlark in Go is the closest comparable implementation; we do not depend on it).
+if a sandboxed code-mode stack is available, the recipe is the portable intermediate representation; the executor compiles to it
 
 ## 9. The gatekeeper: the recipe is validated BEFORE execution
 
@@ -224,13 +182,13 @@ checks that the requirements are present, and only then decides how to assemble 
 The phase separation is the same one already documented in the sandbox guide: **compilation errors
 are re-injected for repair; execution errors are audited and aborted.**
 
-The recipe gatekeeper implements that validation phase (`tools/recetario.py`):
+The recipe gatekeeper implements that validation phase (`tools/recipe_tool.py`):
 
 ```bash
-python tools/recetario.py recipes/ciclo-fabrica.yaml
+python tools/recipe_tool.py recipes/demo-cycle.yaml
 # VALIDATED | steps: 2
 
-python tools/recetario.py recipes/receta-rota.yaml
+python tools/recipe_tool.py recipes/broken-recipe.yaml
 # REJECTED | steps: 2
 #   ERROR  step 1: missing 'evidencia'
 #   ERROR  step 1: skill 'skil-que-no-existe' does not exist

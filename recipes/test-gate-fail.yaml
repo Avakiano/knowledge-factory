@@ -1,4 +1,4 @@
-name: prueba-gate-falla
+name: test-gate-fail
 trigger:
   keywords: [test, executor]
   lane: default

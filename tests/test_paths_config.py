@@ -28,7 +28,7 @@ import flag_knowledge as fk
 import curator as cur
 out = {
     "plugin": pl._flag_dir(),
-    "plugin_recetario": pl.RECETARIO,
+    "plugin_recipe_tool": pl.RECIPE_TOOL,
     "plugin_path": pl.KF_PLUGIN_PATH,
     "hook_on": pl._hook_enabled(),
     "profiles": pl._profiles(),
@@ -42,7 +42,7 @@ out = {
     "kp_flag": kf_paths.flag_dir(),
     "kp_which": kf_paths.which_flag_var(),
     "kp_home": kf_paths.home(),
-    "kp_recetario": kf_paths.recetario_path(),
+    "kp_recipe_tool": kf_paths.recipe_tool_path(),
     "kp_recipes": kf_paths.recipes_dir(),
     "kp_cron": kf_paths.cron_jobs(),
     "backend": kf_store.normalizar_backend(os.environ.get("KF_KNOWLEDGE_BACKEND") or kf_store.EXTERNAL_BACKEND),
@@ -97,14 +97,14 @@ class Resolucion(unittest.TestCase):
             self.assertEqual(out["kp_flag"], os.path.abspath(a))
             self.assertEqual(out["kp_which"], "KF_FLAG_DIR")
 
-    def test_recetario_y_plugin_derivados_del_modulo(self):
+    def test_recipe_tool_y_plugin_derivados_del_modulo(self):
         with tempfile.TemporaryDirectory() as home:
             out = probe({"KF_HOME": home})
             self.assertEqual(os.path.normcase(os.path.abspath(out["plugin_path"])),
                              os.path.normcase(REPO))
-            self.assertTrue(os.path.isfile(out["plugin_recetario"]), out["plugin_recetario"])
-            self.assertTrue(os.path.isfile(out["kp_recetario"]), out["kp_recetario"])
-            self.assertIn(os.path.normcase(REPO), os.path.normcase(out["kp_recetario"]))
+            self.assertTrue(os.path.isfile(out["plugin_recipe_tool"]), out["plugin_recipe_tool"])
+            self.assertTrue(os.path.isfile(out["kp_recipe_tool"]), out["kp_recipe_tool"])
+            self.assertIn(os.path.normcase(REPO), os.path.normcase(out["kp_recipe_tool"]))
 
 
 class Paridad(unittest.TestCase):
@@ -164,7 +164,7 @@ class HardRule(unittest.TestCase):
                            "KF_RULE_REASON": "canonical value"})
             self.assertEqual(canon["motivo"], "canonical value")
 
-    def test_recetario_path_canonical_y_alias(self):
+    def test_recipe_tool_path_canonical_y_alias(self):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as d:
             canon = os.path.join(d, "canon.py")
             alias = os.path.join(d, "alias.py")
@@ -173,11 +173,11 @@ class HardRule(unittest.TestCase):
                     fh.write("# stub\n")
             out = probe({"KF_HOME": home, "KF_RECIPES_PATH": canon,
                          "KF_RECETARIO_PATH": alias})
-            self.assertEqual(os.path.normcase(out["kp_recetario"]), os.path.normcase(canon))
-            self.assertEqual(os.path.normcase(out["plugin_recetario"]), os.path.normcase(canon))
+            self.assertEqual(os.path.normcase(out["kp_recipe_tool"]), os.path.normcase(canon))
+            self.assertEqual(os.path.normcase(out["plugin_recipe_tool"]), os.path.normcase(canon))
             out = probe({"KF_HOME": home, "KF_RECETARIO_PATH": alias})
-            self.assertEqual(os.path.normcase(out["kp_recetario"]), os.path.normcase(alias))
-            self.assertEqual(os.path.normcase(out["plugin_recetario"]), os.path.normcase(alias))
+            self.assertEqual(os.path.normcase(out["kp_recipe_tool"]), os.path.normcase(alias))
+            self.assertEqual(os.path.normcase(out["plugin_recipe_tool"]), os.path.normcase(alias))
 
 
 class SinRutasDelAutor(unittest.TestCase):

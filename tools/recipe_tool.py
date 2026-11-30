@@ -12,9 +12,9 @@ Cada paso se ejecuta como un comando con timeout propio; su stdout/stderr se gua
 bajo `runs/<receta>-<ts>/`, y el reporte solo dice si salio bien y donde quedo la evidencia.
 
 Uso:
-    python recetario.py receta.yaml                    # valida (portero)
-    python recetario.py receta.yaml --run              # valida y ejecuta
-    python recetario.py receta.yaml --run --dry-run    # valida y muestra el plan
+    python recipe_tool.py receta.yaml                    # valida (portero)
+    python recipe_tool.py receta.yaml --run              # valida y ejecuta
+    python recipe_tool.py receta.yaml --run --dry-run    # valida y muestra el plan
 """
 from __future__ import annotations
 
@@ -44,6 +44,21 @@ def _cargar(ruta):
     import yaml
     with open(ruta, encoding="utf-8") as fh:
         return yaml.safe_load(fh) or {}
+
+
+def _flag_on_failure(datos):
+    """Read the closing flag key: canonical `flag_on_failure`, silent legacy alias.
+
+    Old recipes written with `bandera_si_falla` keep working without a warning;
+    no other behavior changes.
+    """
+    cierre = datos.get("cierre") or {}
+    if not isinstance(cierre, dict):
+        return False
+    if "flag_on_failure" in cierre:
+        return bool(cierre["flag_on_failure"])
+    # silent backward-compatible read of the pre-i18n key
+    return bool(cierre.get("bandera_si_falla", False))
 
 
 def _indice_skills():
@@ -264,7 +279,7 @@ def main():
         return 0 if m else 1
 
     if not argv:
-        print("uso: recetario.py <receta.yaml> [--run] [--dry-run] [--json]")
+        print("uso: recipe_tool.py <receta.yaml> [--run] [--dry-run] [--json]")
         return 2
     ruta = argv[0]
     if "--run" in flags:

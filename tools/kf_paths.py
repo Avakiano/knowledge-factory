@@ -8,7 +8,7 @@ subdirectorio del home del usuario (KF_HOME, default ~/.hermes/knowledge-factory
 Precedencia (de mayor a menor):
 
     KF_STORE_DIR  >  KF_FLAG_DIR  >  KF_FLAGS_DIR  >  <KF_HOME>/flags
-    KF_RECIPES_PATH > KF_RECETARIO_PATH (legacy alias) > <modulo>/recetario.py | <raiz>/tools/recetario.py
+    KF_RECIPES_PATH > KF_RECETARIO_PATH (legacy alias) > <modulo>/recipe_tool.py | <raiz>/tools/recipe_tool.py
     KF_PLUGIN_PATH > directorio que contiene el plugin (derivado del modulo)
     KF_HERMES_BIN  >  "hermes" (PATH)
     KF_CRON_JOBS   >  <KF_HOME>/cron/jobs.json
@@ -107,18 +107,18 @@ def runs_dir() -> str:
     return os.path.abspath(v) if v else os.path.join(home(), "runs")
 
 
-def recetario_path() -> str:
+def recipe_tool_path() -> str:
     """Recipe tool path: KF_RECIPES_PATH canonical, KF_RECETARIO_PATH legacy."""
     v = _primero(("KF_RECIPES_PATH", "KF_RECETARIO_PATH"))
     if v:
         return os.path.abspath(v)
     encontrado = _existe_alguno((
-        os.path.join(_MODULE_DIR, "recetario.py"),
-        os.path.join(_ROOT, "tools", "recetario.py"),
-        os.path.join(_MODULE_DIR, "tools", "recetario.py"),
-        os.path.join(os.getcwd(), "tools", "recetario.py"),
+        os.path.join(_MODULE_DIR, "recipe_tool.py"),
+        os.path.join(_ROOT, "tools", "recipe_tool.py"),
+        os.path.join(_MODULE_DIR, "tools", "recipe_tool.py"),
+        os.path.join(os.getcwd(), "tools", "recipe_tool.py"),
     ))
-    return encontrado or os.path.join(_MODULE_DIR, "recetario.py")
+    return encontrado or os.path.join(_MODULE_DIR, "recipe_tool.py")
 
 
 def plugin_path() -> str:
@@ -185,7 +185,7 @@ def resumen() -> dict:
         "skills": skills_dir(),
         "wiki": wiki_dir(),
         "runs": runs_dir(),
-        "recetario": recetario_path(),
+        "recipe_tool": recipe_tool_path(),
         "plugin": plugin_path(),
         "recipes": recipes_dir(),
         "scripts": scripts_dir(),

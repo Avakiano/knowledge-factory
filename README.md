@@ -192,7 +192,7 @@ them at import time.
 | `KF_SKILLS_DIR` | `<KF_HOME>/skills` | skills tree the curator may patch |
 | `KF_RECIPES_DIR` | `<plugin>/recipes` | recipes shipped with the plugin |
 | `KF_RUNS_DIR` | `<KF_HOME>/runs` | recipe runs |
-| `KF_RECIPES_PATH` | `<plugin>/tools/recetario.py` | recipe tool, derived from the module; `KF_RECETARIO_PATH` is a silent legacy alias |
+| `KF_RECIPES_PATH` | `<plugin>/tools/recipe_tool.py` | recipe tool, derived from the module; `KF_RECETARIO_PATH` is a silent legacy alias |
 | `KF_EXTERNAL_STORE_DIR` | `<KF_HOME>/external-store` | optional repository-backed store |
 | `KF_STORE_SYNC_BIN` | adapter default | sync CLI used by the external backend |
 | `KF_CRON_JOBS` | `<KF_HOME>/cron/jobs.json` | cron registration |
@@ -213,7 +213,7 @@ exports them as environment variables.
 | `knowledge_curate_plan` | deduplicated plan: target, action, source, changelog required |
 | `knowledge_resolve` | close a flag with the reason and destination applied |
 
-Plus `tools/curator.py` (nightly) and `tools/recetario.py` (recipe validator/executor).
+Plus `tools/curator.py` (nightly) and `tools/recipe_tool.py` (recipe validator/executor).
 
 ## Design constraints (deliberate)
 
@@ -223,7 +223,7 @@ Plus `tools/curator.py` (nightly) and `tools/recetario.py` (recipe validator/exe
    publish from the adapter.
 4. **Fail-open.** A broken plugin never breaks the agent.
 5. **Portable by construction.** No author paths: the repo checkout is the source of truth and
-   the test suite runs green against temporary directories on any machine (CI: `windows-latest`,
+   the test suite runs green against temporary directories on any machine (CI: ubuntu, macOS and Windows,
    Python 3.11).
 
 ## Development

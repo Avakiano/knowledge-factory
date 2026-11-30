@@ -27,7 +27,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 # KF_PLUGIN_PATH se deriva del modulo (o de la env, para despliegues no estandar).
-# Recetario y resolvedor se buscan dentro del plugin / de su raiz: cero rutas fijas.
+# Recipe tool y resolvedor se buscan dentro del plugin / de su raiz: cero rutas fijas.
 _HERE = os.path.dirname(os.path.abspath(__file__))
 KF_PLUGIN_PATH = os.path.abspath(os.environ.get("KF_PLUGIN_PATH") or _HERE)
 _TOOLS_DIRS = [
@@ -45,17 +45,17 @@ except Exception:
     _kf = None
 
 
-def _recetario_default() -> str:
+def _recipe_tool_default() -> str:
     for d in _TOOLS_DIRS:
-        if d and os.path.isfile(os.path.join(d, "recetario.py")):
-            return os.path.join(d, "recetario.py")
-    return os.path.join(KF_PLUGIN_PATH, "tools", "recetario.py")  # relativo al plugin
+        if d and os.path.isfile(os.path.join(d, "recipe_tool.py")):
+            return os.path.join(d, "recipe_tool.py")
+    return os.path.join(KF_PLUGIN_PATH, "tools", "recipe_tool.py")  # relativo al plugin
 
 
 _TOOLSET = "knowledge"
-RECETARIO = os.path.abspath(
+RECIPE_TOOL = os.path.abspath(
     (os.environ.get("KF_RECIPES_PATH") or os.environ.get("KF_RECETARIO_PATH") or "").strip()
-    or _recetario_default())
+    or _recipe_tool_default())
 _DEFAULT_DIR = os.path.join(os.path.expanduser("~"), ".hermes", "knowledge-factory", "flags")
 _KINDS = ["gap", "stale", "wrong", "missing_access"]
 
@@ -357,7 +357,7 @@ def _receta_para(user_message: str) -> str:
     if not (user_message or "").strip():
         return ""
     try:
-        p = _sp.run([sys.executable, RECETARIO, "--match", user_message[:400], "--json"],
+        p = _sp.run([sys.executable, RECIPE_TOOL, "--match", user_message[:400], "--json"],
                     capture_output=True, text=True, errors="replace", timeout=20)
         import json as _json
         d = _json.loads(p.stdout or "{}")
@@ -368,7 +368,7 @@ def _receta_para(user_message: str) -> str:
     return ("[knowledge-factory] Recipe available for this turn: '%s' (%d steps) for %s. "
             "Run it with: python %s %s --run"
             % (d["receta"], d.get("pasos", 0), ", ".join(d.get("matches") or []),
-               RECETARIO, d.get("archivo", "")))
+               RECIPE_TOOL, d.get("archivo", "")))
 
 # Configurable HARD RULE: it is the core of the hook, but NOT author-owned.
 # KF_RULE_TEXT / KF_RULE_REASON / KF_PROFILES / KF_HOOK_ENABLED govern it all.

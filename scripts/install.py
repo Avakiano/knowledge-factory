@@ -30,7 +30,7 @@ CRONS = [
     {"name": "knowledge-curator", "schedule": "40 1 * * *",
      "script": "knowledge-curator-nightly.py", "interpreter": PY_NIGHTLY},
 ]
-TOOLS_ESPERADOS = ("flag_knowledge.py", "curator.py", "recetario.py")
+TOOLS_ESPERADOS = ("flag_knowledge.py", "curator.py", "recipe_tool.py")
 
 
 def _run(cmd, **kw):

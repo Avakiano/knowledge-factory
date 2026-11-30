@@ -11,18 +11,18 @@ Como correr (desde la raiz del repo):
 
 Que cubre
 ---------
-- portero   : recetario.validar (receta valida, rota, skill inexistente, campos)
-- gates     : recetario.ejecutar (ok, gate fallido detiene, dry-run)
+- portero   : recipe_tool.validar (receta valida, rota, skill inexistente, campos)
+- gates     : recipe_tool.ejecutar (ok, gate fallido detiene, dry-run)
 - ley 6     : la salida cruda de un paso NUNCA aparece en el dict devuelto;
               solo la ruta de evidencia (el crudo queda en el log en disco)
-- disparo   : recetario.match por trigger (keywords/min_matches/lanes)
+- disparo   : recipe_tool.match por trigger (keywords/min_matches/lanes)
 - banderas  : flag_knowledge.add/load/CLI en un STORE temporal (monkeypatch)
 - curador   : curator.build_plan, _find_skill, _marcar_resuelta, apply_plan
               (dry-run y ruta skill) en tempdirs
 
 AISLAMIENTO (regla dura): los tests NUNCA escriben fuera de los tempdir que
 `tests/__init__.py` configura en KF_*. Se monkeypatchean: fk.STORE, rc.RUNS,
-curator.EXTERNAL_STORE, recetario.RECIPES y curator._find_skill. Todo lo que se
+curator.EXTERNAL_STORE, recipe_tool.RECIPES y curator._find_skill. Todo lo que se
 escribe va a un tempdir que se limpia al terminar.
 
 La suite detecto y documento un bug del codigo vivo (variable NL indefinida en el
@@ -51,7 +51,7 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
 import flag_knowledge as fk      # noqa: E402
-import recetario as rc           # noqa: E402
+import recipe_tool as rc           # noqa: E402
 import curator as cur            # noqa: E402
 import kf_paths                  # noqa: E402
 import kf_store                  # noqa: E402
@@ -67,8 +67,8 @@ warnings.simplefilter("ignore", ResourceWarning)
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RECIPES = {n: os.path.join(REPO, "recipes", n) for n in (
-    "ciclo-fabrica.yaml", "prueba-ejecutor.yaml",
-    "prueba-gate-falla.yaml", "receta-rota.yaml")}
+    "demo-cycle.yaml", "test-executor.yaml",
+    "test-gate-fail.yaml", "broken-recipe.yaml")}
 REAL_EXTERNAL_PAGES = os.path.join(kf_paths.external_store_dir(), "pages")  # KF_EXTERNAL_STORE_DIR (tempdir en la suite)
 
 
@@ -159,16 +159,16 @@ class Base(unittest.TestCase):
 
 # ================================================================== portero
 class TestPortero(Base):
-    def test_valida_ciclo_fabrica_ok(self):
+    def test_valida_demo_cycle_ok(self):
         """Receta valida: ok=True, 2 pasos, cero errores."""
-        v = rc.validar(RECIPES["ciclo-fabrica.yaml"])
+        v = rc.validar(RECIPES["demo-cycle.yaml"])
         self.assertTrue(v["ok"], "errores: %s" % v["errores"])
         self.assertEqual(v["pasos"], 2)
         self.assertEqual(v["errores"], [])
 
-    def test_valida_receta_rota_rechazada_con_cuatro_errores_o_mas(self):
+    def test_valida_broken_recipe_rechazada_con_cuatro_errores_o_mas(self):
         """Receta rota: ok=False con >=4 errores que nombran campo Y paso."""
-        v = rc.validar(RECIPES["receta-rota.yaml"])
+        v = rc.validar(RECIPES["broken-recipe.yaml"])
         self.assertFalse(v["ok"])
         self.assertGreaterEqual(len(v["errores"]), 4, "errores: %s" % v["errores"])
         join = "\n".join(v["errores"])
@@ -182,7 +182,7 @@ class TestPortero(Base):
 
     def test_valida_skill_inexistente_aparece_en_errores(self):
         """Skill inexistente: el error la nombra explicitamente."""
-        v = rc.validar(RECIPES["receta-rota.yaml"])
+        v = rc.validar(RECIPES["broken-recipe.yaml"])
         join = "\n".join(v["errores"])
         self.assertIn("skil-que-no-existe", join)
         self.assertTrue(any("no existe" in e and "skil-que-no-existe" in e
@@ -216,10 +216,10 @@ class TestPortero(Base):
         self.assertFalse(v2["ok"])
         self.assertIn("'techo_tokens' debe ser mayor a 0", "\n".join(v2["errores"]))
 
-    def test_ejecutar_receta_rota_se_detiene_en_portero(self):
+    def test_ejecutar_broken_recipe_se_detiene_en_portero(self):
         """Ejecutar receta rota: ni se crea el directorio de runs."""
         self._patch(rc, "RUNS", self.runs_dir)
-        res = rc.ejecutar(RECIPES["receta-rota.yaml"])
+        res = rc.ejecutar(RECIPES["broken-recipe.yaml"])
         self.assertFalse(res["ok"])
         self.assertEqual(res.get("fase"), "portero")
         self.assertGreaterEqual(len(res.get("errores", [])), 4)
@@ -234,10 +234,10 @@ class TestGates(Base):
         super().setUp()
         self._patch(rc, "RUNS", self.runs_dir)
 
-    def test_ejecutar_prueba_ejecutor_ok_dos_pasos(self):
+    def test_ejecutar_test_executor_ok_dos_pasos(self):
         """Receta de prueba: ejecuta 2 pasos inocuos y ambos gates pasan.
         ok=True, los 2 pasos con estado 'ok' y su evidencia en disco."""
-        res = rc.ejecutar(RECIPES["prueba-ejecutor.yaml"])
+        res = rc.ejecutar(RECIPES["test-executor.yaml"])
         self.assertTrue(res["ok"], "pasos: %s" % [p["estado"] for p in res.get("pasos", [])])
         self.assertEqual(len(res["pasos"]), 2)
         self.assertTrue(all(p["estado"] == "ok" for p in res["pasos"]))
@@ -247,7 +247,7 @@ class TestGates(Base):
     def test_ejecutar_gate_falla_paso2_no_se_ejecuta(self):
         """Gate fallido en paso 1: ok=False, registro solo contiene el paso 1,
         y la evidencia del paso 2 nunca se crea (no se ejecuto)."""
-        res = rc.ejecutar(RECIPES["prueba-gate-falla.yaml"])
+        res = rc.ejecutar(RECIPES["test-gate-fail.yaml"])
         self.assertFalse(res["ok"])
         ids = [p["id"] for p in res["pasos"]]
         self.assertEqual(ids, [1], "el paso 2 NO debe estar en el registro: %s" % ids)
@@ -259,7 +259,7 @@ class TestGates(Base):
 
     def test_ejecutar_dry_run_no_lanza_comandos(self):
         """dry_run: los comandos no se lanzan, no hay evidencia ni rc."""
-        res = rc.ejecutar(RECIPES["prueba-ejecutor.yaml"], dry_run=True)
+        res = rc.ejecutar(RECIPES["test-executor.yaml"], dry_run=True)
         self.assertTrue(res["ok"])
         self.assertTrue(res["dry_run"])
         self.assertEqual(len(res["pasos"]), 2)
@@ -329,11 +329,11 @@ class TestDisparo(Base):
                 "  evidencia: x\n  gate: rc=0\n" % (nombre[:-5], keyword, lane))
         return ruta
 
-    def test_match_issue_pr_pipeline_dispara_ciclo_fabrica(self):
+    def test_match_issue_pr_pipeline_dispara_demo_cycle(self):
         m = rc.match("issue pr pipeline", "default")
         self.assertIsNotNone(m)
-        self.assertEqual(m["receta"], "ciclo-fabrica")
-        self.assertTrue(m["archivo"].endswith("ciclo-fabrica.yaml"))
+        self.assertEqual(m["receta"], "demo-cycle")
+        self.assertTrue(m["archivo"].endswith("demo-cycle.yaml"))
         self.assertEqual(m["pasos"], 2)
         self.assertIn("issue", m["matches"])
         self.assertIn("pipeline", m["matches"])
@@ -343,7 +343,7 @@ class TestDisparo(Base):
         self.assertIsNone(rc.match("charla sin sentido", "default"))
 
     def test_match_min_matches_no_dispara_con_una_sola_clave(self):
-        """ciclo-fabrica exige min_matches=2: 'issue' solo no alcanza."""
+        """demo-cycle exige min_matches=2: 'issue' solo no alcanza."""
         self.assertIsNone(rc.match("issue", "default"))
 
     def test_match_lanes_aislan_recetas(self):

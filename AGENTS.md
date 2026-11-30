@@ -9,7 +9,7 @@
    hermes plugins validate plugin
    ```
 
-   CI uses `windows-latest` + Python 3.11 with `KF_SKILLS_DIR`, `KF_RUNS_DIR`,
+   CI uses an ubuntu + macOS + Windows matrix (Python 3.11) with `KF_SKILLS_DIR`, `KF_RUNS_DIR`,
    `KF_RECIPES_DIR`, `KF_EXTERNAL_STORE_DIR`, `KF_STORE_SYNC_BIN` and `KF_FLAGS_DIR` pointing to `.ci/`. There is no real
    external store or sync CLI: the workflow creates test skills and a sync stub.
 3. **Repo↔live dedup is opt-in.** Tests comparing against deployed copies are skipped
@@ -18,7 +18,7 @@
    keep the three repo copies (`__init__.py`, `plugin/__init__.py`, `plugin/plugin.yaml`)
    equivalent and update the README. The deployable copy's `README.md` is synced
    separately, with a backup — do not edit it blind.
-5. **Code rules:** do not change `tools/recetario.py` or `tools/curator.py` "just because":
+5. **Code rules:** do not change `tools/recipe_tool.py` or `tools/curator.py` "just because":
    only with a test that demonstrates the failure. No network, no credentials, and no writes to
    the real knowledge store from the suite (always tempdirs).
 6. **Commits and push:** short imperative messages with the touched area (`fix(kf):`,

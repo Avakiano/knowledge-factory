@@ -33,7 +33,7 @@ def chequeos():
     res.append(("plugin valida", r.returncode == 0 and "passed" in ((r.stdout or "") + (r.stderr or "")).lower(),
                 ((r.stdout or r.stderr).strip().splitlines() or [""])[-1][:90]))
 
-    for nombre in ("flag_knowledge.py", "curator.py", "recetario.py"):
+    for nombre in ("flag_knowledge.py", "curator.py", "recipe_tool.py"):
         p = os.path.join(TOOLS, nombre)
         r = _run([PY, p, "--help"])
         res.append(("tool " + nombre, r.returncode in (0, 2) and os.path.exists(p),
@@ -62,7 +62,7 @@ def chequeos():
 
     validas = rotas = 0
     for f in sorted(glob.glob(os.path.join(RECIPES, "*.yaml"))):
-        r = _run([PY, os.path.join(TOOLS, "recetario.py"), f, "--json"])
+        r = _run([PY, os.path.join(TOOLS, "recipe_tool.py"), f, "--json"])
         try:
             j = json.loads(r.stdout)
             if j.get("ok"):

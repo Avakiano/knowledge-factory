@@ -51,7 +51,7 @@ Otherwise, write a page to the configured store and sync. It never creates new s
 A recipe says what gets done, in what order, with what evidence, and which gate approves it.
 
 ```yaml
-name: ciclo-fabrica
+name: demo-cycle
 trigger:
   keywords: [issue, pr, merge]
   lane: default
@@ -76,7 +76,7 @@ pasos:
 ## 5. Go through the gatekeeper (it executes nothing)
 
 ```bash
-python tools/recetario.py recipes/ciclo-fabrica.yaml
+python tools/recipe_tool.py recipes/demo-cycle.yaml
 ```
 
 If something is missing it says so precisely:
@@ -92,8 +92,8 @@ Rule: a recipe cannot cite a step without a skill backing it in the index.
 ## 6. Execute
 
 ```bash
-python tools/recetario.py recipes/ciclo-fabrica.yaml --run --dry-run  # plan
-python tools/recetario.py recipes/ciclo-fabrica.yaml --run            # execute
+python tools/recipe_tool.py recipes/demo-cycle.yaml --run --dry-run  # plan
+python tools/recipe_tool.py recipes/demo-cycle.yaml --run            # execute
 ```
 
 Output (law 6: a step's raw output does NOT enter the context, only its evidence):

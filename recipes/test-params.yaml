@@ -1,4 +1,4 @@
-name: prueba-parametros
+name: test-params
 trigger:
   keywords: [parameter, test-param]
   min_matches: 2
