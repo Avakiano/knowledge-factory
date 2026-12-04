@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to Knowledge Factory are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0] — 2026-12-04
+
+### Added
+
+- **Inventory audit (`kind: surplus`)** — the fifth flag kind. Where `gap`, `stale`,
+  `wrong` and `missing_access` record knowledge that is missing or incorrect, `surplus`
+  records knowledge that exists and should stop occupying the index.
+- `skills_audit.py --inventario` cross-references skill telemetry (`.usage.json`)
+  against the skills actually on disk and reports candidates: no recorded use, not
+  pinned, not already archived, and not disabled by platform config.
+- `skills_audit.py --json` for machine-readable output.
+- `docs/CONTRACT-KF.md` §3.5 documents the inventory audit; §5 adds its acceptance
+  criteria.
+
+### Changed
+
+- The curator never publishes a `surplus` flag. `build_plan` marks it `action: revisar`
+  with `requiere_changelog: false`, `apply_plan` skips it, and the flag stays `open`
+  until a human or the curator decides. The auditor detects; it does not act.
+
+### Fixed
+
+- The curator fell through to the page-publishing branch for `surplus` items and
+  reported a publication that did not happen. Regression test added.
+
+### Notes
+
+- `surplus` is additive: existing flags, plans and sinks keep working unchanged.
+- New installs without telemetry degrade cleanly — `--inventario` reports that no usage
+  data is available and exits 0 rather than flagging everything.
+
+## [0.1.0] — 2026-11-30
+
+### Added
+
+- Initial release. Four tools: `flag_knowledge`, `knowledge_flags`,
+  `knowledge_curate_plan`, `knowledge_resolve`.
+- `pre_llm_call` hook composing the hard rule and the open-flag nudge.
+- Nightly curator runner (`tools/curator.py`) with provenance and a before/after ledger.
+- Declarative recipes with a gatekeeper that validates before executing.
+- Portable path resolution via `tools/kf_paths.py`; no hardcoded paths.
+
+[Unreleased]: https://github.com/Avakiano/knowledge-factory/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Avakiano/knowledge-factory/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/Avakiano/knowledge-factory/releases/tag/v0.1.0
