@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-04
+
+### Fixed
+
+- **The inventory audit flagged skills that are loaded on every turn.** A skill with no
+  telemetry record was treated as `use_count == 0`, so `no record` and `never used` were
+  the same verdict. They are not: the usage sidecar only covers the skills it has seen
+  (246 of 1103 on the maintainer's install), so absence of a record is a blind spot.
+
+  Reported candidates dropped from **890 to 15** on that install — and the 875 that
+  disappeared included skills loaded on every single turn.
+
+### Added
+
+- `excluded.untracked` in the report and a JSON key of the same name. Skills with no
+  telemetry record are counted and named as a blind spot instead of being silently
+  promoted to candidates.
+
+### Changed
+
+- The report now prints `skills with zero RECORDED use`, and spells out that untracked
+  skills are not candidates.
+
 ## [0.2.0] — 2026-12-04
 
 ### Added
@@ -49,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Declarative recipes with a gatekeeper that validates before executing.
 - Portable path resolution via `tools/kf_paths.py`; no hardcoded paths.
 
-[Unreleased]: https://github.com/Avakiano/knowledge-factory/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Avakiano/knowledge-factory/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/Avakiano/knowledge-factory/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Avakiano/knowledge-factory/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Avakiano/knowledge-factory/releases/tag/v0.1.0

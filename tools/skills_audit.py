@@ -225,10 +225,17 @@ def _record(usage: dict, rel: str, nombre: str):
 
 
 def _never_used(rec) -> bool:
-    """Zero recorded use: `use_count == 0` AND no `last_used_at`. No record at all counts as zero
-    (nothing was ever recorded, which is exactly what this inventory exists to surface)."""
+    """Zero RECORDED use: `use_count == 0` AND no `last_used_at`.
+
+    A missing record is NOT evidence of disuse. Telemetry only covers the skills the
+    usage sidecar knows about (on the maintainer's install: 246 of 1103), so treating
+    "no record" as "never loaded" made the inventory flag skills that are loaded on
+    every single turn. Absence of a record means UNTRACKED, which is reported
+    separately and never becomes a candidate — the auditor must not turn a blind spot
+    into a verdict.
+    """
     if rec is None:
-        return True
+        return False
     return (rec.get("use_count") or 0) == 0 and not rec.get("last_used_at")
 
 
@@ -285,7 +292,7 @@ def inventario(flag: bool = False) -> dict:
         "malformed_layout": 0,
         "candidates": [],
         "excluded": {"used": 0, "pinned": 0, "disabled": 0, "archived": 0,
-                     "already_flagged": 0},
+                     "already_flagged": 0, "untracked": 0},
         "flag_requested": bool(flag),
         "flags_raised": 0,
         "reason": "",
@@ -314,16 +321,19 @@ def inventario(flag: bool = False) -> dict:
     for rel, direct in activas:
         nombre = os.path.basename(direct)
         rec = _record(usage, rel, nombre)
-        if rec is not None:
-            if not _never_used(rec):
-                report["excluded"]["used"] += 1
-                continue
-            if rec.get("pinned"):
-                report["excluded"]["pinned"] += 1      # a pinned skill is never flagged
-                continue
-            if rec.get("archived_at") or rec.get("state") == "archived":
-                report["excluded"]["archived"] += 1
-                continue
+        if rec is None:
+            # No telemetry record: UNTRACKED, not unused. Reported, never a candidate.
+            report["excluded"]["untracked"] += 1
+            continue
+        if not _never_used(rec):
+            report["excluded"]["used"] += 1
+            continue
+        if rec.get("pinned"):
+            report["excluded"]["pinned"] += 1      # a pinned skill is never flagged
+            continue
+        if rec.get("archived_at") or rec.get("state") == "archived":
+            report["excluded"]["archived"] += 1
+            continue
         if nombre in deshabilitadas:
             report["excluded"]["disabled"] += 1        # another mechanism already manages it
             continue
@@ -356,11 +366,15 @@ def _print_inventario(r: dict) -> None:
         print("  malformed layout         : %d (folder named %s; treated as its parent folder)"
               % (r["malformed_layout"], SKILL_FILE))
     print("  excluded from candidacy  : used=%d pinned=%d disabled-by-config=%d archived=%d "
-          "already-flagged=%d" % (r["excluded"]["used"], r["excluded"]["pinned"],
-                                  r["excluded"]["disabled"], r["excluded"]["archived"],
-                                  r["excluded"]["already_flagged"]))
+          "already-flagged=%d untracked=%d" % (r["excluded"]["used"], r["excluded"]["pinned"],
+                                              r["excluded"]["disabled"], r["excluded"]["archived"],
+                                              r["excluded"]["already_flagged"],
+                                              r["excluded"].get("untracked", 0)))
+    if r["excluded"].get("untracked"):
+        print("  untracked                : %d skill(s) have NO telemetry record. That is a blind "
+              "spot, not evidence of disuse: they are NOT candidates." % r["excluded"]["untracked"])
     print("  candidates (kind=surplus): %d" % len(r["candidates"]))
-    print("  skills without recorded use:")
+    print("  skills with zero RECORDED use:")
     for nombre in r["candidates"]:
         print("    - %s" % nombre)
     if r["flag_requested"]:

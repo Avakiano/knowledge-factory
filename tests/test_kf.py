@@ -904,7 +904,10 @@ class TestInventario(Base):
         self.assertTrue(rep["telemetry"])
         self.assertEqual(rep["skills_on_disk"], 6, rep["skills_on_disk"])  # active dirs only
         self.assertEqual(rep["archived_on_disk"], 1)                       # .archive/ counted apart
-        self.assertEqual(rep["candidates"], ["no-record-skill", "zero-skill"])
+        # A skill with NO telemetry record is untracked, not unused: only skills the sidecar
+        # actually observes as never-loaded are candidates.
+        self.assertEqual(rep["candidates"], ["zero-skill"])
+        self.assertEqual(rep["excluded"]["untracked"], 1)  # no-record-skill
         self.assertEqual(rep["excluded"]["used"], 2)      # used-skill + recent-skill
         self.assertEqual(rep["excluded"]["pinned"], 1)
         self.assertEqual(rep["excluded"]["archived"], 2)  # retired on disk + archived state
