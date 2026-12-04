@@ -63,7 +63,7 @@ def add(deficit, tried="", suggest="", agent="", source="", kind="gap"):
         raise SystemExit("la bandera necesita un deficit descriptivo (min 8 chars)")
     rec = {
         "ts": datetime.datetime.now().isoformat(timespec="seconds"),
-        "kind": kind,                      # gap | stale | wrong | missing_access
+        "kind": kind,                      # gap | stale | wrong | missing_access | surplus
         "deficit": deficit.strip(),
         "tried": tried.strip(),
         "suggest": suggest.strip(),
@@ -110,7 +110,10 @@ def main():
     ap.add_argument("--suggest", default="")
     ap.add_argument("--agent", default="")
     ap.add_argument("--source", default="")
-    ap.add_argument("--kind", default="gap", choices=["gap", "stale", "wrong", "missing_access"])
+    # `surplus` is additive (contract §3.1/§3.5): an existing producer of gap/stale/wrong/
+    # missing_access flags keeps working unchanged.
+    ap.add_argument("--kind", default="gap",
+                    choices=["gap", "stale", "wrong", "missing_access", "surplus"])
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--resolve", default="", metavar="TEXTO",
                     help="marca resuelta la bandera cuyo contenido coincida (parcial)")

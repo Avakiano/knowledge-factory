@@ -57,7 +57,9 @@ RECIPE_TOOL = os.path.abspath(
     (os.environ.get("KF_RECIPES_PATH") or os.environ.get("KF_RECETARIO_PATH") or "").strip()
     or _recipe_tool_default())
 _DEFAULT_DIR = os.path.join(os.path.expanduser("~"), ".hermes", "knowledge-factory", "flags")
-_KINDS = ["gap", "stale", "wrong", "missing_access"]
+# `surplus` is additive (contract §3.1/§3.5): existing flags of the other four kinds keep
+# working unchanged.
+_KINDS = ["gap", "stale", "wrong", "missing_access", "surplus"]
 
 
 def _enabled() -> bool:
@@ -180,14 +182,18 @@ def _plan(days: int = 7) -> dict:
             continue
         vistos.add(clave)
         kind = rec.get("kind") or "gap"
+        # kind=surplus (inventory, contract §3.5) carries a decision, not a content gap: the plan
+        # lists it for review and nothing is ever published for it (no page, no skill patch).
+        action = ("revisar" if kind == "surplus"
+                  else "crear" if kind == "gap" else "actualizar")
         items.append({
             "flag_ts": rec.get("ts"),
             "kind": kind,
             "deficit": rec.get("deficit", ""),
             "tried": rec.get("tried", ""),
             "target": rec.get("suggest") or "SIN DESTINO - el curador elige pagina o skill",
-            "action": "crear" if kind == "gap" else "actualizar",
-            "requiere_changelog": True,
+            "action": action,
+            "requiere_changelog": kind != "surplus",
             "fuente": "bandera " + str(rec.get("ts")),
         })
     return {"generado": datetime.datetime.now().isoformat(timespec="seconds"),
@@ -509,7 +515,9 @@ _SCHEMA = {
             "deficit": {"type": "string",
                         "description": "Que faltaba o estaba mal, en una frase (min 8 caracteres)."},
             "kind": {"type": "string", "enum": _KINDS,
-                     "description": "gap = no existia; stale = vencido; wrong = incorrecto; missing_access = sin acceso."},
+                     "description": "gap = did not exist; stale = outdated; wrong = incorrect; "
+                                    "missing_access = no access; surplus = exists but should "
+                                    "stop occupying the index."},
             "tried": {"type": "string",
                       "description": "Que se consulto antes de rendirse (busqueda en el store X, skill Y, repo Z)."},
             "suggest": {"type": "string",

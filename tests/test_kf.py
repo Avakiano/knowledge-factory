@@ -19,6 +19,10 @@ Que cubre
 - banderas  : flag_knowledge.add/load/CLI en un STORE temporal (monkeypatch)
 - curador   : curator.build_plan, _find_skill, _marcar_resuelta, apply_plan
               (dry-run y ruta skill) en tempdirs
+- inventario  : skills_audit --inventario (kind=surplus) — telemetry cross-checked
+              against SKILL.md fixtures, candidacy rules (used / pinned / disabled /
+              archived), fail-open without .usage.json, no duplicate flags, read-only
+              tree, and the curator skipping surplus (action=revisar, flag stays open)
 
 AISLAMIENTO (regla dura): los tests NUNCA escriben fuera de los tempdir que
 `tests/__init__.py` configura en KF_*. Se monkeypatchean: fk.STORE, rc.RUNS,
@@ -37,7 +41,9 @@ import datetime
 import io
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -55,6 +61,7 @@ import recipe_tool as rc           # noqa: E402
 import curator as cur            # noqa: E402
 import kf_paths                  # noqa: E402
 import kf_store                  # noqa: E402
+import skills_audit as sa          # noqa: E402
 
 # El codigo vivo abre archivos sin cerrarlos (curator.py:96, flag_knowledge.py:101,
 # etc.): ~1100 ResourceWarning por corrida de _find_skill. Se silencian para que la
@@ -753,6 +760,295 @@ class TestCurador(Base):
 # ================================================================== regresion de aislamiento
 # El "store vigilado" se resuelve desde KF_* (tests/__init__.py lo apunta a un
 # tempdir): ninguna ruta del autor, ninguna dependencia de su maquina.
+
+
+# ============================================================ KF-05: inventory audit (kind=surplus)
+# Every fixture below is invented and lives in a tempdir: no real skill name, no real
+# telemetry, no real config is ever read or written by these tests.
+class TestInventario(Base):
+    """`skills_audit --inventario`: telemetry x SKILL.md, read-only, fail-open, additive kind."""
+
+    def _fixture(self, skills: dict, usage=None, config: str | None = None):
+        """Create a skills tree in the tempdir; returns (skills_dir, cleanup env trainer)."""
+        sk = os.path.join(self.tmp, "skills")
+        for nombre, _estado in skills.items():
+            d = os.path.join(sk, "fixtures", nombre)
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "SKILL.md"), "w", encoding="utf-8", newline="\n") as fh:
+                fh.write("---\nname: %s\ndescription: invented fixture\n---\n# %s\n"
+                         % (nombre, nombre))
+        if usage is not None:
+            with open(os.path.join(sk, ".usage.json"), "w", encoding="utf-8", newline="\n") as fh:
+                json.dump(usage, fh)
+        cfg = os.path.join(self.tmp, "config.yaml")
+        if config is None:
+            config = ""   # present but empty: no disabled skills configured
+        with open(cfg, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(config)
+        return sk
+
+    @contextlib.contextmanager
+    def _env(self, **kw):
+        """Point the injector-resolved paths at tempdirs for the duration of the body."""
+        previo = {k: os.environ.get(k) for k in kw}
+        os.environ.update(kw)
+        try:
+            yield
+        finally:
+            for k, v in previo.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def _cli(self, sk, cfg, *args):
+        """Run the tool as a subprocess: real argv, real exit code, isolated env."""
+        env = dict(os.environ)
+        env["KF_SKILLS_DIR"] = sk
+        env["KF_HERMES_CONFIG"] = cfg
+        env["KF_STORE_DIR"] = self.flags_store
+        return subprocess.run([sys.executable, os.path.join(TOOLS_DIR, "skills_audit.py")] + list(args),
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", env=env, timeout=180)
+
+    @staticmethod
+    def _flags_en(store):
+        """Flag records written in a temp store (kind=surplus only)."""
+        salidas = []
+        if not os.path.isdir(store):
+            return salidas
+        for nombre in sorted(os.listdir(store)):
+            if not nombre.endswith(".jsonl") or not re.match(r"^20\d\d-\d\d\.jsonl$", nombre):
+                continue
+            with open(os.path.join(store, nombre), encoding="utf-8") as fh:
+                for linea in fh:
+                    linea = linea.strip()
+                    if not linea:
+                        continue
+                    rec = json.loads(linea)
+                    if rec.get("kind") == "surplus":
+                        salidas.append(rec)
+        return salidas
+
+    def _huella_skills(self, sk):
+        """SHA-256 of every SKILL.md under a tree (skills + .archive): proof of read-only."""
+        import hashlib
+        huella = {}
+        for raiz, _dirs, archivos in os.walk(sk):
+            for nombre in archivos:
+                if nombre != "SKILL.md":
+                    continue
+                ruta = os.path.join(raiz, nombre)
+                h = hashlib.sha256()
+                with open(ruta, "rb") as fh:
+                    for chunk in iter(lambda: fh.read(65536), b""):
+                        h.update(chunk)
+                huella[os.path.relpath(ruta, sk)] = h.hexdigest()
+        return huella
+
+    # ---------------------------------------------------------------- fail open (contract §3.5/№8)
+    def test_sin_telemetria_sale_limpio_cero_banderas(self):
+        """No .usage.json (fresh install): exit 0, "no usage telemetry available", zero flags."""
+        sk = self._fixture({"fresh-install-skill": None})  # no .usage.json at all
+        r = self._cli(sk, os.path.join(self.tmp, "config.yaml"), "--inventario", "--flag")
+        self.assertEqual(r.returncode, 0, (r.stdout or r.stderr)[:600])
+        self.assertIn("no usage telemetry available", r.stdout)
+        self.assertIn("candidates (kind=surplus): 0", r.stdout)
+        self.assertEqual(self._flags_en(self.flags_store), [],
+                         "fail-open: without telemetry nothing may be flagged")
+
+    def test_telemetria_corrupta_tambien_sale_cero(self):
+        """Corrupt JSON is a data problem, not a crash: exit 0 and no flag."""
+        sk = os.path.join(self.tmp, "skills")
+        os.makedirs(sk, exist_ok=True)
+        with open(os.path.join(sk, ".usage.json"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("{ this is not json")
+        r = self._cli(sk, os.path.join(self.tmp, "config.yaml"), "--inventario", "--flag")
+        self.assertEqual(r.returncode, 0, (r.stdout or r.stderr)[:600])
+        self.assertIn("no usage telemetry available", r.stdout)
+        self.assertEqual(self._flags_en(self.flags_store), [])
+
+    def test_directorio_de_skills_inexistente_no_crashea(self):
+        cuando_no_existe = os.path.join(self.tmp, "never-created")
+        r = self._cli(cuando_no_existe, os.path.join(self.tmp, "config.yaml"), "--inventario")
+        self.assertEqual(r.returncode, 0, (r.stdout or r.stderr)[:400])
+        self.assertIn("skills directory not found", r.stdout)
+
+    # ---------------------------------------------------------------- candidacy rules
+    def test_candidatas_solo_sin_uso_y_sin_marcar(self):
+        """use_count==0 + no last_used_at => candidate; used / pinned / recent => excluded."""
+        usage = {
+            "used-skill": {"use_count": 7, "view_count": 9, "last_used_at": "2026-01-01T00:00:00+00:00",
+                           "pinned": False, "state": "active"},
+            "recent-skill": {"use_count": 0, "view_count": 3,
+                             "last_used_at": "2026-05-05T05:05:05+00:00", "pinned": False,
+                             "state": "active"},
+            "pinned-skill": {"use_count": 0, "view_count": 0, "last_used_at": None,
+                             "pinned": True, "state": "active"},
+            "zero-skill": {"use_count": 0, "view_count": 0, "last_used_at": None,
+                           "pinned": False, "state": "stale"},
+            "archived-state-skill": {"use_count": 0, "view_count": 0, "last_used_at": None,
+                                     "pinned": False, "state": "archived",
+                                     "archived_at": "2026-04-04T00:00:00+00:00"},
+        }
+        sk = self._fixture({n: None for n in list(usage) + ["no-record-skill"]}, usage=usage)
+        # an archived skill lives under .archive/ and must not even be counted as active
+        d = os.path.join(sk, ".archive", "retired-skill")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "SKILL.md"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("---\nname: retired-skill\n---\n# retired\n")
+
+        with self._env(KF_SKILLS_DIR=sk, KF_HERMES_CONFIG=os.path.join(self.tmp, "config.yaml")):
+            rep = sa.inventario()
+
+        self.assertTrue(rep["telemetry"])
+        self.assertEqual(rep["skills_on_disk"], 6, rep["skills_on_disk"])  # active dirs only
+        self.assertEqual(rep["archived_on_disk"], 1)                       # .archive/ counted apart
+        self.assertEqual(rep["candidates"], ["no-record-skill", "zero-skill"])
+        self.assertEqual(rep["excluded"]["used"], 2)      # used-skill + recent-skill
+        self.assertEqual(rep["excluded"]["pinned"], 1)
+        self.assertEqual(rep["excluded"]["archived"], 2)  # retired on disk + archived state
+        self.assertEqual(rep["flags_raised"], 0)          # report-only mode never writes
+
+    def test_respecta_deshabilitadas_por_plataforma_y_globales(self):
+        """A skill another mechanism already keeps out of the index is never claimed."""
+        usage = {n: {"use_count": 0, "view_count": 0, "last_used_at": None, "pinned": False,
+                     "state": "active"}
+                 for n in ("on-telegram", "globally-off", "normal-skill")}
+        cfg = ("skills:\n"
+               "  disabled:\n"
+               "    - globally-off\n"
+               "  platform_disabled:\n"
+               "    telegram:\n"
+               "      - on-telegram\n"
+               "    cli:\n"
+               "      - also-on-cli\n")
+        sk = self._fixture({n: None for n in usage}, usage=usage, config=cfg)
+        with self._env(KF_SKILLS_DIR=sk, KF_HERMES_CONFIG=os.path.join(self.tmp, "config.yaml")):
+            rep = sa.inventario()
+        self.assertEqual(rep["candidates"], ["normal-skill"])
+        self.assertEqual(rep["excluded"]["disabled"], 2)
+
+    def test_config_fallida_degrada_sin_excepcion(self):
+        """Unreadable config = no disabled list = candidates still reported (fail open)."""
+        usage = {"so-lonely-skill": {"use_count": 0, "view_count": 0, "last_used_at": None}}
+        sk = self._fixture({"so-lonely-skill": None}, usage=usage, config=":\n  - broken: [")
+        with self._env(KF_SKILLS_DIR=sk, KF_HERMES_CONFIG=os.path.join(self.tmp, "config.yaml")):
+            rep = sa.inventario()
+        self.assertEqual(rep["candidates"], ["so-lonely-skill"])
+
+    # ---------------------------------------------------------------- --flag behaviour
+    def test_flag_levanta_surplus_una_sola_vez_y_no_toca_el_arbol(self):
+        """--flag writes one kind=surplus flag per candidate; a second run adds nothing;
+        the skill tree is byte-identical before and after (contract §5, criterion 7)."""
+        usage = {"never-loaded-skill": {"use_count": 0, "view_count": 0, "last_used_at": None},
+                 "used-skill": {"use_count": 4, "last_used_at": "2026-01-01T00:00:00+00:00"}}
+        sk = self._fixture({n: None for n in usage}, usage=usage)
+        cfg = os.path.join(self.tmp, "config.yaml")
+        antes = self._huella_skills(sk)
+
+        r1 = self._cli(sk, cfg, "--inventario", "--flag")
+        self.assertEqual(r1.returncode, 0, (r1.stdout or r1.stderr)[:600])
+        r2 = self._cli(sk, cfg, "--inventario", "--flag")
+        self.assertEqual(r2.returncode, 0, (r2.stdout or r2.stderr)[:600])
+
+        grabadas = self._flags_en(self.flags_store)
+        self.assertEqual(len(grabadas), 1, grabadas)
+        una = grabadas[0]
+        self.assertEqual(una["status"], "open")
+        self.assertEqual(una["agent"], "skills_audit")
+        self.assertEqual(una["source"], "inventario")
+        self.assertIn("never-loaded-skill", una["deficit"])
+        self.assertTrue(una["suggest"].startswith("archive: never-loaded-skill"),
+                        una["suggest"])
+        self.assertNotIn("used-skill", una["deficit"] + una["suggest"])
+
+        self.assertEqual(self._huella_skills(sk), antes,
+                         "the auditor is read-only: a SKILL.md was written, moved or removed")
+        self.assertFalse(os.path.isdir(os.path.join(sk, ".archive", "never-loaded-skill")),
+                         "the auditor never archives a skill")
+
+    def test_json_reporte_es_legible_y_acorde_al_texto(self):
+        usage = {"zero-skill": {"use_count": 0}}
+        sk = self._fixture({"zero-skill": None}, usage=usage)
+        r = self._cli(sk, os.path.join(self.tmp, "config.yaml"), "--inventario", "--json")
+        self.assertEqual(r.returncode, 0, (r.stdout or r.stderr)[:400])
+        rep = json.loads(r.stdout)
+        self.assertEqual(rep["mode"], "inventario")
+        self.assertEqual(rep["candidates"], ["zero-skill"])
+        self.assertEqual(rep["flags_raised"], 0)
+        self.assertEqual(rep["excluded"]["already_flagged"], 0)
+
+    # ---------------------------------------------------------------- additive kind + curator
+    def test_kind_surplus_es_aditivo_en_cli_y_en_el_esquema(self):
+        """The original four kinds keep working and `surplus` joins them (backward compatible)."""
+        sk = self._fixture({"any-skill": None}, usage={})
+        env = dict(os.environ)
+        env["KF_STORE_DIR"] = self.flags_store
+        for kind in ("gap", "stale", "wrong", "missing_access", "surplus"):
+            r = subprocess.run([sys.executable, os.path.join(TOOLS_DIR, "flag_knowledge.py"),
+                                "--deficit", "probe kind %s for the inventory contract" % kind,
+                                "--kind", kind], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", env=env, timeout=60)
+            self.assertEqual(r.returncode, 0, "%s: %s" % (kind, (r.stdout or r.stderr)[:300]))
+        leidas = []
+        for nombre in sorted(os.listdir(self.flags_store)):
+            if re.match(r"^20\d\d-\d\d\.jsonl$", nombre):
+                with open(os.path.join(self.flags_store, nombre), encoding="utf-8") as fh:
+                    leidas += [json.loads(x) for x in fh if x.strip()]
+        self.assertEqual({d.get("kind") for d in leidas},
+                         {"gap", "stale", "wrong", "missing_access", "surplus"})
+        # both published copies of the plugin declare the same enum
+        for copia in (os.path.join(REPO, "__init__.py"), os.path.join(REPO, "plugin", "__init__.py")):
+            with open(copia, encoding="utf-8") as fh:
+                src = fh.read()
+            self.assertIn('_KINDS = ["gap", "stale", "wrong", "missing_access", "surplus"]', src,
+                          copia)
+
+    def test_curador_no_publica_una_banda_de_surplus(self):
+        """build_plan lists it as action=revisar; apply_plan skips it and the flag STAYS OPEN."""
+        fk.add(deficit="skill 'never-loaded-skill' occupies the prompt index with no recorded use",
+               tried="inventory", suggest="archive: never-loaded-skill — human decision",
+               agent="skills_audit", source="inventario", kind="surplus")
+        plan = cur.build_plan(days=7)
+        sobrantes = [i for i in plan["items"] if i.get("kind") == "surplus"]
+        self.assertEqual(len(sobrantes), 1, plan["items"])
+        self.assertEqual(sobrantes[0]["action"], "revisar")
+        self.assertFalse(sobrantes[0]["requiere_changelog"])
+
+        res = cur.apply_plan(plan["items"])
+        salteados = [x for x in res if x.get("skipped")]
+        self.assertEqual(len(salteados), 1, res)
+        self.assertIn("human or curator decision", salteados[0]["reason"])
+        self.assertEqual(self._flags_en(self.flags_store)[0]["status"], "open",
+                         "a surplus flag is closed by a decision, never by apply_plan")
+
+    def test_curador_cli_aplica_muestra_skip_y_no_toca_las_paginas(self):
+        """`curator --apply` on a store full of surplus flags: prints SKIP per item, never
+        PAGINA, writes no page and does not close the flags (regression: the printer used to
+        fall through to the PAGINA branch and report a publish that never happened)."""
+        fk.add(deficit="skill 'dark-corner-skill' occupies the prompt index with no recorded use",
+               tried="inventory", suggest="archive: dark-corner-skill — human decision",
+               agent="skills_audit", source="inventario", kind="surplus")
+        paginas = os.path.join(self.tmp, "ext", "pages")
+        os.makedirs(paginas, exist_ok=True)
+        env = dict(os.environ)
+        env["KF_STORE_DIR"] = self.flags_store
+        env["KF_EXTERNAL_STORE_DIR"] = os.path.join(self.tmp, "ext")
+        env["KF_KNOWLEDGE_STORE"] = os.path.join(self.tmp, "ext")
+        env["KF_DOMAIN_SINK"] = "wiki"
+        env["KF_KNOWLEDGE_BACKEND"] = "wiki"
+        r = subprocess.run([sys.executable, os.path.join(TOOLS_DIR, "curator.py"), "--apply"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env=env, cwd=REPO, timeout=180)
+        self.assertEqual(r.returncode, 0, (r.stdout or r.stderr)[:800])
+        lineas = (r.stdout or "").splitlines()
+        self.assertTrue(any(l.startswith("SKIP") and "surplus" in l for l in lineas),
+                        (r.stdout or "")[:400])
+        self.assertFalse([l for l in lineas if "PAGINA" in l],
+                         "a surplus item must never reach the page route: %s" % lineas[:5])
+        self.assertEqual(os.listdir(paginas), [], "apply_plan wrote a page for a surplus flag")
+        self.assertEqual(self._flags_en(self.flags_store)[0]["status"], "open")
 
 
 class TestAislamientoStoreReal(unittest.TestCase):
