@@ -41,9 +41,14 @@ def build_plan(days=7):
         # o una bandera stale (consolidar lecciones en una skill existente) tambien va a skill.
         # Antes action=='skill' nunca se emitia (codigo muerto) y todo 'stale' se converting en
         # pagina: el bucle de duplicados no cerraba nunca.
-        action = "skill" if (target.strip().lower().startswith("skill:")
-                             or kind in ("stale", "procedural")) else (
-            "crear" if kind == "gap" else "actualizar")
+        # kind=surplus (inventory, contract §3.5) carries a decision, not a content gap: the
+        # auditor only detects, so the item is listed for review and nothing is published for it.
+        if kind == "surplus":
+            action = "revisar"
+        else:
+            action = "skill" if (target.strip().lower().startswith("skill:")
+                                 or kind in ("stale", "procedural")) else (
+                "crear" if kind == "gap" else "actualizar")
         items.append({
             "flag_ts": b.get("ts"),
             "kind": kind,
@@ -51,7 +56,7 @@ def build_plan(days=7):
             "tried": b.get("tried", ""),
             "target": target,
             "action": action,
-            "requiere_changelog": True,
+            "requiere_changelog": kind != "surplus",
             "fuente": "bandera " + str(b.get("ts")),
         })
     return {
@@ -324,6 +329,13 @@ def apply_plan(items, dry_run=False):
     for it in items:
         ts = str(it.get("flag_ts") or "")
         destino_txt = str(it.get("target") or "")
+        # Contract §3.5: a surplus flag carries a decision (keep or archive), never a page and
+        # never a skill patch. The item is skipped and the flag STAYS OPEN until the curator or a
+        # human decides: closing here would claim a publish that never happened (§3.4 rule 2).
+        if str(it.get("kind") or "") == "surplus" or it.get("action") == "revisar":
+            hechas.append({"skipped": True, "flag_ts": ts,
+                           "reason": "surplus: needs a human or curator decision"})
+            continue
         destino_explicito = destino_txt.strip().lower().startswith("skill:")
         # Ruteo (KF-04): banderas con suggest: skill:<nombre> y/o kind=stale se despachan
         # por _find_skill, destino final skill:<nombre>. Gap NUNCA va a skill (contrato
@@ -439,6 +451,10 @@ def main():
         for r in res:
             if r.get("error"):
                 print("ERROR", r["error"]); continue
+            if r.get("skipped"):
+                # inventory flag: skipped on purpose, nothing was published
+                print("SKIP", "surplus", "| reason=", r.get("reason"), "| flag_ts=", r.get("flag_ts"))
+                continue
             if r.get("skill"):
                 print(("DRY " if a.dry_run else "OK  "), "SKILL", os.path.basename(os.path.dirname(r["skill"])),
                       "| escrito=", r.get("escrito"))

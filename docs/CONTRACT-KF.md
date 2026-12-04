@@ -45,6 +45,7 @@ artifact**. Code is one implementation of that artifact; a declarative recipe is
 | Write a page in the store (domain) | yes | yes |
 | **Emit and execute RECIPES (skill order)** | **no** | **yes — central piece** |
 | Create new skills | no (on purpose) | no: patch only; a human decides creation |
+| **Report skills that do not earn their place in the index** | no | yes — `skills_audit --inventario`: detect and flag only |
 
 ---
 
@@ -54,7 +55,18 @@ artifact**. Code is one implementation of that artifact; a declarative recipe is
 ```
 { "ts", "deficit", "tried", "suggest", "agent", "source", "kind", "status" }
 ```
-`kind` in {gap, stale, wrong, missing_access}. `status` in {open, resolved}.
+`kind` in {gap, stale, wrong, missing_access, surplus}. `status` in {open, resolved}.
+
+`surplus` is **additive**: it does not change the field set, the record shape or the meaning
+of the original four, so an existing producer or consumer of flags keeps working unchanged.
+
+| kind | Meaning | Raised by |
+|---|---|---|
+| `gap` | the knowledge did not exist | agent, while working |
+| `stale` | it exists but is out of date | agent; `skills_audit` (duplicate lessons) |
+| `wrong` | it exists and is incorrect | agent |
+| `missing_access` | the source exists but is not reachable | agent |
+| `surplus` | **it exists and should stop occupying the index** | `skills_audit --inventario` |
 
 ### 3.2 Recipe (`recipes/<name>.yaml`) — THE MISSING ARTIFACT
 ```
@@ -116,6 +128,60 @@ Closure rules:
    (a) `suggest` starts with `skill: <name>`, or (b) `kind` is `stale`/`procedural`.
    A `skill: <name>` resolves by exact folder name; `_find_skill`'s fuzzy match remains a fallback.
 
+
+### 3.5 Inventory audit (`skills_audit --inventario`) — `kind: surplus`
+
+The method asks for knowledge that is **exact, not repeated and well ordered**. Two of the three
+have a piece attached: flags for what is wrong or missing (section 3.1) and duplicate-line
+detection for what is repeated (`skills_audit` mode 1). The third had none — nothing measured
+whether a skill earns the space it takes in the index, and that space is paid on every turn by
+every call.
+
+The inventory closes that gap **without adding a writer**:
+
+```bash
+python tools/skills_audit.py --inventario            # report only (exit 0)
+python tools/skills_audit.py --inventario --flag     # also raises kind=surplus flags
+python tools/skills_audit.py --inventario --json     # machine-readable report
+```
+
+What it does, in order:
+
+1. Reads `<skills dir>/.usage.json` (Hermes telemetry keyed by skill: `use_count`, `view_count`,
+   `last_used_at`, `state`, `pinned`).
+2. Cross-checks it against the `SKILL.md` files that actually exist under `KF_SKILLS_DIR`.
+3. A skill is a **candidate** only if all of these hold: it exists on disk, it is not under
+   `.archive/`, `use_count == 0` **and** `last_used_at` is empty (no record at all counts as zero,
+   because nothing was recorded), it is not `pinned: true`, it is not `state: archived`, and its
+   name appears neither in `skills.disabled` nor in any `skills.platform_disabled.<platform>`
+   bucket of the Hermes config.
+4. With `--flag`, one flag per candidate is written through `flag_knowledge.add` with
+   `kind: surplus` and `suggest: archive: <name> - ...`. An open surplus flag is never raised a
+   second time (the writer is the same function the CLI uses; there is no second copy of the
+   write path).
+
+Rules:
+
+- **Read-only over the skill tree.** The audit never edits, moves or archives a `SKILL.md`: it
+  detects and raises flags. Whether a candidate is archived (`.archive/`) or kept is a decision
+  for the curator or a human, and this repository provides no command that executes it.
+- **The plan never publishes a surplus item.** `build_plan` emits `action: "revisar"` with
+  `requiere_changelog: false`; `apply_plan` skips the item and leaves the flag `open`. Auto-
+  publishing it would create one store page per never-used skill, and closing it without a write
+  would claim a publish that never happened (rule 2 of section 3.4).
+- **Fail open.** A missing `.usage.json` (fresh install), a corrupt one, a missing skills
+  directory or an unreadable config all degrade to `reason: no usage telemetry available ...`, no
+  candidates, no flags, exit code 0. Data problems must never look like crashes, and must never
+  produce flags based on nothing.
+- **Every path is injected.** The skills tree comes from `KF_SKILLS_DIR`; the disabled lists come
+  from `KF_HERMES_CONFIG` (then `HERMES_CONFIG`, `HERMES_CONFIG_PATH`, `$HERMES_HOME/config.yaml`,
+  finally `~/.hermes/config.yaml`). Defaults exist only as an uninhabited fallback, never as the
+  only option.
+- **Ordering of precedence is a contract, not an implementation detail**: the audit must read the
+  same config the platform writes, otherwise a skill already excluded by configuration would be
+  reported as surplus by the piece that is supposed to detect what nobody excluded.
+
+
 ---
 
 ## 4. Cycle (what runs, in order)
@@ -143,12 +209,17 @@ destination. The only probabilistic part is step execution.
 | 4 | A procedural flag patches a skill, does not create one | the SKILL.md count does not rise |
 | 5 | The recipe fires by trigger, not by judgment | same turn text -> same recipe chosen |
 | 6 | The ceiling is respected | injected bytes < recipe ceiling + fixed rule |
+| 7 | The inventory never writes to the skill tree | `SKILL.md` count and content hash are identical before and after a `--inventario` run |
+| 8 | No telemetry means no flags | `--inventario --flag` on an installation without `.usage.json` exits 0 with zero flags |
 
 ---
 
 ## 6. Out of scope (explicit, so it does not get reopened)
 
 - **Automatically creating skills**: anti-inflation lock. The curator patches; a human decides creation.
+- **Archiving, deleting or editing a skill to retire it**: the inventory stops at the
+  `kind: surplus` flag. Moving a skill to `.archive/` is a decision for the curator or a human,
+  and this repository ships no command that executes it.
 - **A third store**: no additional storage is added. Active memory injects, passive memory archives,
   the librarian store preserves.
 - **Replacing active memory**: its entries are the most valuable asset; no new piece competes with them.
@@ -162,6 +233,9 @@ destination. The only probabilistic part is step execution.
 Wired and tested: flags, hook with logging, curator with skill routing, nightly cron,
 flag -> page -> store sync -> search circuit.
 **Not built yet: the recipe and its executor.** That is the piece that turns the catalog into a plan.
+
+Also wired and tested: the inventory audit (`skills_audit --inventario` -> `kind: surplus` flags)
+and its no-op handling in the plan. It detects; neither the tool nor the curator archives a skill.
 
 ---
 

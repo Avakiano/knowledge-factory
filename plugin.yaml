@@ -25,6 +25,9 @@ optional_env:
   - name: KF_SKILLS_DIR
     description: "Skills tree the curator may patch. Default: <KF_HOME>/skills."
     password: false
+  - name: KF_HERMES_CONFIG
+    description: "Hermes config.yaml read by `skills_audit --inventario` for skills.disabled and skills.platform_disabled. Precedence: KF_HERMES_CONFIG → HERMES_CONFIG → HERMES_CONFIG_PATH → $HERMES_HOME/config.yaml → ~/.hermes/config.yaml."
+    password: false
   - name: KF_RECIPES_DIR
     description: "Recipes shipped with the plugin. Default: <repo>/recipes (the plugin checkout)."
     password: false
@@ -101,6 +104,9 @@ config_schema:
     type: str
     default: "<KF_HOME>/skills"
     description: "Skills tree the curator may patch."
+  KF_HERMES_CONFIG:
+    type: str
+    description: "Hermes config.yaml (skills.disabled / skills.platform_disabled) read by skills_audit --inventario. Unset: $HERMES_HOME/config.yaml, else ~/.hermes/config.yaml."
   KF_RECIPES_DIR:
     type: str
     default: "<plugin>/recipes"

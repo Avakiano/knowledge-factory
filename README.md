@@ -190,6 +190,7 @@ them at import time.
 | `KF_FLAG_DIR`, `KF_FLAGS_DIR` | — | legacy aliases of `KF_STORE_DIR` |
 | `KF_LEDGER` | `<store_dir>/_curator_ledger.jsonl` | append-only ledger of curator mutations |
 | `KF_SKILLS_DIR` | `<KF_HOME>/skills` | skills tree the curator may patch |
+| `KF_HERMES_CONFIG` | `$HERMES_HOME/config.yaml`, else `~/.hermes/config.yaml` | Hermes config read by `skills_audit --inventario` for `skills.disabled` / `skills.platform_disabled` |
 | `KF_RECIPES_DIR` | `<plugin>/recipes` | recipes shipped with the plugin |
 | `KF_RUNS_DIR` | `<KF_HOME>/runs` | recipe runs |
 | `KF_RECIPES_PATH` | `<plugin>/tools/recipe_tool.py` | recipe tool, derived from the module; `KF_RECETARIO_PATH` is a silent legacy alias |
@@ -213,7 +214,9 @@ exports them as environment variables.
 | `knowledge_curate_plan` | deduplicated plan: target, action, source, changelog required |
 | `knowledge_resolve` | close a flag with the reason and destination applied |
 
-Plus `tools/curator.py` (nightly) and `tools/recipe_tool.py` (recipe validator/executor).
+Plus `tools/curator.py` (nightly), `tools/skills_audit.py` (duplicate lessons, plus the
+`--inventario` report of skills that do not earn their place in the index) and
+`tools/recipe_tool.py` (recipe validator/executor).
 
 ## Design constraints (deliberate)
 
