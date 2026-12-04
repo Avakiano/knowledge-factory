@@ -36,6 +36,15 @@ python tools/curator.py --plan
 
 It returns, for each flag, the destination and the action. That is the routing decision, auditable.
 
+If the configured sink does not exist, the run stops right here (exit != 0) and names
+the path and the environment variable to fix (`KF_KNOWLEDGE_BACKEND` /
+`KF_KNOWLEDGE_STORE`) as its first lines, instead of emitting items it cannot publish:
+
+```text
+ERROR sumidero de conocimiento invalido: no existe .../external-store/pages (raiz del store externo gbrain) | arregla KF_KNOWLEDGE_STORE o KF_EXTERNAL_STORE_DIR hacia un checkout con pages/
+Plan detenido en fase plan: 0 items emitidos, 0 banderas tocadas. Configura KF_KNOWLEDGE_BACKEND / KF_KNOWLEDGE_STORE y vuelve a correr.
+```
+
 ## 3. Apply curation
 
 ```bash

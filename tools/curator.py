@@ -9,6 +9,12 @@ entrada del agente curador, que corre de noche y deja changelog por cada edicion
 
 Reglas del metodo: el curador nunca corre en el turno del agente que trabaja, cada edicion lleva su
 fuente, y el resultado se audita con la deteccion de contradicciones del store.
+
+FASE PLAN (issue #5): antes de emitir UN SOLO item, la corrida valida el sumidero
+configurado (validar_sumidero). Si el backend o la ruta no existen, el error -con la
+ruta y las variables KF_KNOWLEDGE_BACKEND/KF_KNOWLEDGE_STORE- es la PRIMERA linea de
+salida y la corrida sale NON-ZERO (EXIT_SUMIDERO_INVALIDO), sin items impublicables y
+sin banderas tocadas. El default del repo no se cambia: el backend varia por instalacion.
 """
 import glob
 import re
@@ -20,6 +26,9 @@ if _AQUI not in sys.path:
 import flag_knowledge as fk
 import kf_paths  # resolvedor unico de paths
 import kf_store  # adapter del destino del conocimiento (wiki | backend externo)
+
+# Codigo de salida de la fase plan cuando el sumidero configurado no existe (issue #5).
+EXIT_SUMIDERO_INVALIDO = 2
 
 
 def _leer(ruta):
@@ -285,6 +294,48 @@ def _store():
     return kf_store.build_store(backend, destino, skills_dir=_ruta("SKILLS_DIR"))
 
 
+def tienda_raiz_fallback() -> str:
+    """Ruta que SE HABRIA usado si la fabrica hubiera podido construirse (para el mensaje)."""
+    try:
+        nombre = kf_store.normalizar_backend(
+            (globals().get("KF_KNOWLEDGE_BACKEND") or "").strip()
+            or (globals().get("KF_DOMAIN_SINK") or "").strip())
+    except ValueError:
+        nombre = kf_store.EXTERNAL_BACKEND
+    return (kf_paths.wiki_dir() if nombre == "wiki" else kf_paths.external_store_dir())
+
+
+def validar_sumidero():
+    """Validacion de FASE PLAN (issue #5): el sumidero debe existir ANTES del plan.
+
+    Misma resolucion que usa la aplicacion (_store), pero aqui SOLO se inspecciona:
+    nunca escribe y nunca crea el destino. Si el backend no existe o la ruta no
+    existe, lanza ValueError con la ruta y las variables de entorno a arreglar
+    (KF_KNOWLEDGE_BACKEND / KF_KNOWLEDGE_STORE / KF_EXTERNAL_STORE_DIR).
+
+    El CLI la invoca ANTES de construir el plan y convierte el ValueError en un
+    error claro como PRIMERA linea de salida + exit non-zero (EXIT_SUMIDERO_INVALIDO),
+    sin emitir items impublicables (los 'OK SKILL' junto al 'ERROR no existe ...' del
+    bug medido) ni tocar banderas. No vive en apply_plan por decision del dueno: la
+    validacion es de fase plan; apply_plan conserva su fail-closed por item.
+    El default del repo NO se reemplaza por otro backend: varia por instalacion, aqui
+    solo se falla ruido y temprano cuando el destino falta.
+    """
+    if KF_DOMAIN_SINK not in _SINKS:
+        raise ValueError("KF_DOMAIN_SINK=%r no soportado (usa markdown, wiki, external o %s) "
+                         "| arregla KF_DOMAIN_SINK / KF_KNOWLEDGE_BACKEND"
+                         % (KF_DOMAIN_SINK, kf_store.EXTERNAL_BACKEND))
+    try:
+        tienda = _store()
+    except ValueError as exc:
+        ruta = (globals().get("KF_KNOWLEDGE_STORE") or "").strip() or tienda_raiz_fallback()
+        raise ValueError("%s | ruta: %s | arregla KF_KNOWLEDGE_BACKEND (wiki|%s) "
+                         "y/o KF_KNOWLEDGE_STORE"
+                         % (exc, ruta, kf_store.EXTERNAL_BACKEND)) from exc
+    kf_store.validar_destino(tienda.name, tienda.root)
+    return tienda
+
+
 def _slug(txt: str, ts: str) -> str:
     import re
     s = re.sub(r"[^a-z0-9]+", "-", (txt or "").lower()).strip("-")[:60]
@@ -442,6 +493,17 @@ def main():
         n = mark_resolved(a.mark_resolved)
         print("banderas marcadas resueltas:", n)
         return
+    # FASE PLAN (issue #5): el sumidero se valida ANTES de construir el plan, asi que
+    # el error es la PRIMERA linea de salida y la corrida sale NON-ZERO. Antes el
+    # backend faltante fallaba por item ('ERROR no existe ...' intercalado entre
+    # 'OK SKILL') y el proceso aun asi salia 0: fallo parcial e invisible en el cron.
+    try:
+        validar_sumidero()
+    except ValueError as exc:
+        print("ERROR sumidero de conocimiento invalido: %s" % exc)
+        print("Plan detenido en fase plan: 0 items emitidos, 0 banderas tocadas. "
+              "Configura KF_KNOWLEDGE_BACKEND / KF_KNOWLEDGE_STORE y vuelve a correr.")
+        return EXIT_SUMIDERO_INVALIDO
     if a.apply:
         p = build_plan(a.days)
         if not p["items"]:
@@ -476,4 +538,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

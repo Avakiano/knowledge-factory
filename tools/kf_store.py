@@ -281,14 +281,65 @@ def normalizar_backend(valor: str) -> str:
     raise ValueError("KF_KNOWLEDGE_BACKEND=%r no soportado (usa %s o wiki)" % (valor, EXTERNAL_BACKEND))
 
 
-def build_store(backend: str = "", root: str = "", skills_dir: str = "", runner=None) -> KnowledgeStore:
-    """Fabrica unica del adapter. Sin backend known, falla cerrado."""
-    nombre = normalizar_backend(backend or os.environ.get("KF_KNOWLEDGE_BACKEND")
-                                or (("wiki" if (os.environ.get("KF_DOMAIN_SINK") or "").lower()
-                                      == "markdown" else EXTERNAL_BACKEND)))
+def resolver_destino(backend: str = "", root: str = "") -> tuple[str, str]:
+    """(backend, raiz) con la MISMA precedencia que build_store. Solo resuelve.
+
+    Existe para que la fase PLAN valide exactamente el destino que despues usaria
+    la aplicacion: una sola logica de resolucion, cero sorpresas entre fases.
+    """
+    nombre = normalizar_backend(
+        backend or os.environ.get("KF_KNOWLEDGE_BACKEND")
+        or ("wiki" if (os.environ.get("KF_DOMAIN_SINK") or "").lower() == "markdown"
+            else EXTERNAL_BACKEND))
     destino = (root or os.environ.get("KF_KNOWLEDGE_STORE") or "").strip()
     if not destino:
         destino = kf_paths.wiki_dir() if nombre == "wiki" else kf_paths.external_store_dir()
+    return nombre, os.path.abspath(destino)
+
+
+def validar_destino(backend: str = "", root: str = "") -> tuple[str, str]:
+    """Validacion de FASE PLAN (issue #5): el sumidero debe EXISTIR antes de planificar.
+
+    Solo inspecciona: nunca escribe, nunca crea el destino. Cuando algo falta lanza
+    ValueError nombrando la ruta y la variable de entorno que hay que arreglar
+    (KF_KNOWLEDGE_BACKEND / KF_KNOWLEDGE_STORE / KF_EXTERNAL_STORE_DIR); si todo
+    esta usable devuelve (backend, raiz).
+
+    Motivo: sin esto el backend externo inexistente fallaba PORITEM (ERROR intercalado
+    entre OK SKILL, bandera sin resolver) y la corrida salia 0: fallo parcial e invisible.
+    El default del repo NO se cambia (el backend varia por instalacion): se falla
+    ruido y temprano, en plan, en vez de emitir items impublicables.
+    """
+    try:
+        nombre, destino = resolver_destino(backend, root)
+    except ValueError as exc:
+        ruta = (root or os.environ.get("KF_KNOWLEDGE_STORE") or "").strip() \
+            or kf_paths.external_store_dir()
+        raise ValueError("%s | ruta: %s | arregla KF_KNOWLEDGE_BACKEND (wiki|%s) "
+                         "y/o KF_KNOWLEDGE_STORE" % (exc, ruta, EXTERNAL_BACKEND)) from exc
+    if os.path.exists(destino) and not os.path.isdir(destino):
+        raise ValueError("%s existe pero no es un directorio | arregla KF_KNOWLEDGE_STORE "
+                         "(backend %s)" % (destino, nombre))
+    if nombre == EXTERNAL_BACKEND:
+        paginas = os.path.join(destino, "pages")
+        if not os.path.isdir(destino):
+            raise ValueError("no existe %s (raiz del store externo %s) | arregla "
+                             "KF_KNOWLEDGE_STORE o KF_EXTERNAL_STORE_DIR hacia un checkout "
+                             "con pages/" % (destino, nombre))
+        if not os.path.isdir(paginas):
+            raise ValueError("no existe %s (pages del store externo %s) | arregla "
+                             "KF_KNOWLEDGE_STORE o KF_EXTERNAL_STORE_DIR hacia un checkout "
+                             "con pages/" % (paginas, nombre))
+    elif not os.path.isdir(destino):
+        raise ValueError("no existe %s (raiz de la wiki, backend %s) | arregla "
+                         "KF_KNOWLEDGE_STORE a la raiz de la wiki (o KF_WIKI_DIR, o creala "
+                         "antes de correr)" % (destino, nombre))
+    return nombre, destino
+
+
+def build_store(backend: str = "", root: str = "", skills_dir: str = "", runner=None) -> KnowledgeStore:
+    """Fabrica unica del adapter. Sin backend known, falla cerrado."""
+    nombre, destino = resolver_destino(backend, root)
     if nombre == "wiki":
         return FileSystemWikiStore(destino, skills_dir)
     return RepositoryStore(destino, skills_dir, runner=runner)
