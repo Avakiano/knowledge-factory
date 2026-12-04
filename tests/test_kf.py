@@ -876,18 +876,18 @@ class TestInventario(Base):
 
     # ---------------------------------------------------------------- candidacy rules
     def test_candidatas_solo_sin_uso_y_sin_marcar(self):
-        """use_count==0 + no last_used_at => candidate; used / pinned / recent => excluded."""
+        """Seen but never loaded => candidate. Used / pinned / recent / never-observed => excluded."""
         usage = {
             "used-skill": {"use_count": 7, "view_count": 9, "last_used_at": "2026-01-01T00:00:00+00:00",
                            "pinned": False, "state": "active"},
             "recent-skill": {"use_count": 0, "view_count": 3,
                              "last_used_at": "2026-05-05T05:05:05+00:00", "pinned": False,
                              "state": "active"},
-            "pinned-skill": {"use_count": 0, "view_count": 0, "last_used_at": None,
+            "pinned-skill": {"use_count": 0, "view_count": 4, "last_used_at": None,
                              "pinned": True, "state": "active"},
-            "zero-skill": {"use_count": 0, "view_count": 0, "last_used_at": None,
+            "zero-skill": {"use_count": 0, "view_count": 4, "last_used_at": None,
                            "pinned": False, "state": "stale"},
-            "archived-state-skill": {"use_count": 0, "view_count": 0, "last_used_at": None,
+            "archived-state-skill": {"use_count": 0, "view_count": 4, "last_used_at": None,
                                      "pinned": False, "state": "archived",
                                      "archived_at": "2026-04-04T00:00:00+00:00"},
         }
@@ -908,6 +908,7 @@ class TestInventario(Base):
         # actually observes as never-loaded are candidates.
         self.assertEqual(rep["candidates"], ["zero-skill"])
         self.assertEqual(rep["excluded"]["untracked"], 1)  # no-record-skill
+        self.assertEqual(rep["excluded"]["unobserved"], 0)  # every record here is observed
         self.assertEqual(rep["excluded"]["used"], 2)      # used-skill + recent-skill
         self.assertEqual(rep["excluded"]["pinned"], 1)
         self.assertEqual(rep["excluded"]["archived"], 2)  # retired on disk + archived state
@@ -915,7 +916,7 @@ class TestInventario(Base):
 
     def test_respecta_deshabilitadas_por_plataforma_y_globales(self):
         """A skill another mechanism already keeps out of the index is never claimed."""
-        usage = {n: {"use_count": 0, "view_count": 0, "last_used_at": None, "pinned": False,
+        usage = {n: {"use_count": 0, "view_count": 2, "last_used_at": None, "pinned": False,
                      "state": "active"}
                  for n in ("on-telegram", "globally-off", "normal-skill")}
         cfg = ("skills:\n"
@@ -934,7 +935,7 @@ class TestInventario(Base):
 
     def test_config_fallida_degrada_sin_excepcion(self):
         """Unreadable config = no disabled list = candidates still reported (fail open)."""
-        usage = {"so-lonely-skill": {"use_count": 0, "view_count": 0, "last_used_at": None}}
+        usage = {"so-lonely-skill": {"use_count": 0, "view_count": 2, "last_used_at": None}}
         sk = self._fixture({"so-lonely-skill": None}, usage=usage, config=":\n  - broken: [")
         with self._env(KF_SKILLS_DIR=sk, KF_HERMES_CONFIG=os.path.join(self.tmp, "config.yaml")):
             rep = sa.inventario()
@@ -944,7 +945,7 @@ class TestInventario(Base):
     def test_flag_levanta_surplus_una_sola_vez_y_no_toca_el_arbol(self):
         """--flag writes one kind=surplus flag per candidate; a second run adds nothing;
         the skill tree is byte-identical before and after (contract §5, criterion 7)."""
-        usage = {"never-loaded-skill": {"use_count": 0, "view_count": 0, "last_used_at": None},
+        usage = {"never-loaded-skill": {"use_count": 0, "view_count": 2, "last_used_at": None},
                  "used-skill": {"use_count": 4, "last_used_at": "2026-01-01T00:00:00+00:00"}}
         sk = self._fixture({n: None for n in usage}, usage=usage)
         cfg = os.path.join(self.tmp, "config.yaml")
@@ -972,7 +973,7 @@ class TestInventario(Base):
                          "the auditor never archives a skill")
 
     def test_json_reporte_es_legible_y_acorde_al_texto(self):
-        usage = {"zero-skill": {"use_count": 0}}
+        usage = {"zero-skill": {"use_count": 0, "view_count": 2}}
         sk = self._fixture({"zero-skill": None}, usage=usage)
         r = self._cli(sk, os.path.join(self.tmp, "config.yaml"), "--inventario", "--json")
         self.assertEqual(r.returncode, 0, (r.stdout or r.stderr)[:400])

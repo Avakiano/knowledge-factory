@@ -224,19 +224,46 @@ def _record(usage: dict, rel: str, nombre: str):
     return rec if isinstance(rec, dict) else None
 
 
-def _never_used(rec) -> bool:
-    """Zero RECORDED use: `use_count == 0` AND no `last_used_at`.
+def _observed(rec) -> bool:
+    """Did telemetry ever record ANYTHING about this skill?
 
-    A missing record is NOT evidence of disuse. Telemetry only covers the skills the
-    usage sidecar knows about (on the maintainer's install: 246 of 1103), so treating
-    "no record" as "never loaded" made the inventory flag skills that are loaded on
-    every single turn. Absence of a record means UNTRACKED, which is reported
-    separately and never becomes a candidate — the auditor must not turn a blind spot
-    into a verdict.
+    `curator adopt` seeds a record with every counter at zero and no timestamps. That
+    record proves the skill exists, not that anyone looked at it — so it must not be
+    counted as "loaded and declined".
+    """
+    if not isinstance(rec, dict):
+        return False
+    return bool((rec.get("use_count") or 0) > 0
+                or (rec.get("view_count") or 0) > 0
+                or (rec.get("patch_count") or 0) > 0
+                or rec.get("last_used_at")
+                or rec.get("last_viewed_at")
+                or rec.get("last_patched_at"))
+
+
+def _never_used(rec) -> bool:
+    """Zero RECORDED use, where "recorded" means the skill was actually OBSERVED.
+
+    Three states, and only the middle one is a surplus signal:
+
+    | Record state | Meaning | Candidate? |
+    |---|---|---|
+    | no record | never tracked | no (untracked) |
+    | record with every counter at zero | seeded placeholder (`curator adopt` writes one) — the skill was never offered, so nobody declined it | no (`unobserved`) |
+    | record with any activity but `use_count == 0` | the model saw it and did not load it | **yes** |
+
+    The last row is the only one that is evidence. `view_count > 0` with `use_count == 0`
+    means the skill was visible in the index and went unused; everything else is a gap in
+    the telemetry, and this auditor must not turn a gap into a verdict.
     """
     if rec is None:
         return False
-    return (rec.get("use_count") or 0) == 0 and not rec.get("last_used_at")
+    if (rec.get("use_count") or 0) > 0 or rec.get("last_used_at"):
+        return False
+    # No use recorded. Candidate ONLY if the skill was actually observed — i.e. the model
+    # saw it in the index and declined it. A record with no observation at all is a seeded
+    # placeholder (adopt writes one), not a measurement.
+    return _observed(rec)
 
 
 def _open_surplus_names() -> set:
@@ -292,7 +319,7 @@ def inventario(flag: bool = False) -> dict:
         "malformed_layout": 0,
         "candidates": [],
         "excluded": {"used": 0, "pinned": 0, "disabled": 0, "archived": 0,
-                     "already_flagged": 0, "untracked": 0},
+                     "already_flagged": 0, "untracked": 0, "unobserved": 0},
         "flag_requested": bool(flag),
         "flags_raised": 0,
         "reason": "",
@@ -325,8 +352,11 @@ def inventario(flag: bool = False) -> dict:
             # No telemetry record: UNTRACKED, not unused. Reported, never a candidate.
             report["excluded"]["untracked"] += 1
             continue
+        observada = _observed(rec)
         if not _never_used(rec):
-            report["excluded"]["used"] += 1
+            # `used` = loaded (or at least stamped as used); `unobserved` = a record with no
+            # activity at all (adopt seeds these), where "unused" cannot be concluded.
+            report["excluded"]["used" if observada else "unobserved"] += 1
             continue
         if rec.get("pinned"):
             report["excluded"]["pinned"] += 1      # a pinned skill is never flagged
@@ -366,15 +396,18 @@ def _print_inventario(r: dict) -> None:
         print("  malformed layout         : %d (folder named %s; treated as its parent folder)"
               % (r["malformed_layout"], SKILL_FILE))
     print("  excluded from candidacy  : used=%d pinned=%d disabled-by-config=%d archived=%d "
-          "already-flagged=%d untracked=%d" % (r["excluded"]["used"], r["excluded"]["pinned"],
-                                              r["excluded"]["disabled"], r["excluded"]["archived"],
-                                              r["excluded"]["already_flagged"],
-                                              r["excluded"].get("untracked", 0)))
-    if r["excluded"].get("untracked"):
-        print("  untracked                : %d skill(s) have NO telemetry record. That is a blind "
-              "spot, not evidence of disuse: they are NOT candidates." % r["excluded"]["untracked"])
+          "already-flagged=%d untracked=%d unobserved=%d"
+          % (r["excluded"]["used"], r["excluded"]["pinned"], r["excluded"]["disabled"],
+             r["excluded"]["archived"], r["excluded"]["already_flagged"],
+             r["excluded"].get("untracked", 0), r["excluded"].get("unobserved", 0)))
+    ciego = r["excluded"].get("untracked", 0) + r["excluded"].get("unobserved", 0)
+    if ciego:
+        print("  no measurable            : %d skill(s) carry no observation (untracked=%d, "
+              "seeded-but-never-offered=%d). A gap in telemetry is NOT evidence of disuse; "
+              "they are excluded." % (ciego, r["excluded"].get("untracked", 0),
+                                      r["excluded"].get("unobserved", 0)))
     print("  candidates (kind=surplus): %d" % len(r["candidates"]))
-    print("  skills with zero RECORDED use:")
+    print("  skills seen and never loaded:")
     for nombre in r["candidates"]:
         print("    - %s" % nombre)
     if r["flag_requested"]:

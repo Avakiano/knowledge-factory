@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] — 2026-12-04
+
+### Fixed
+
+- **The audit flagged skills that had never been offered to the model.** v0.2.1 stopped
+  treating a missing record as "unused", but that missed the second half: `curator adopt`
+  seeds a record with every counter at zero. Those seeded records then read as
+  `use_count == 0`, so adoption *recreated* the blind spot in a different shape — running
+  the adopt took the candidate list from 15 back up to 785.
+
+  `_never_used()` now requires an actual observation before it can call a skill surplus.
+  A skill is a candidate only when telemetry shows it was *seen and declined*:
+
+  | Record | Meaning | Candidate |
+  |---|---|---|
+  | no record | never tracked | no (`untracked`) |
+  | every counter zero | seeded by `curator adopt`; never offered | no (`unobserved`) |
+  | any activity, `use_count == 0` | seen, not loaded | **yes** |
+
+### Added
+
+- `excluded.unobserved` — records that exist but carry no observation, counted separately
+  from `untracked` and never promoted to candidates.
+- The report prints a single `no measurable` line summing both blind-spot buckets.
+
+### Changed
+
+- The candidate list header is now `skills seen and never loaded`, which is the only claim
+  the data supports.
+
 ## [0.2.1] — 2026-12-04
 
 ### Fixed
@@ -72,7 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Declarative recipes with a gatekeeper that validates before executing.
 - Portable path resolution via `tools/kf_paths.py`; no hardcoded paths.
 
-[Unreleased]: https://github.com/Avakiano/knowledge-factory/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/Avakiano/knowledge-factory/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/Avakiano/knowledge-factory/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Avakiano/knowledge-factory/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Avakiano/knowledge-factory/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Avakiano/knowledge-factory/releases/tag/v0.1.0
