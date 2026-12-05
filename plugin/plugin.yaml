@@ -1,5 +1,5 @@
 name: knowledge-factory
-version: "0.2.2"
+version: "0.2.3"
 description: "Deterministic, self-healing Knowledge Factory for Hermes"
 author: Knowledge Factory contributors
 license: MIT

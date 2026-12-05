@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] — 2026-12-05
+
 ### Fixed
+
+- **The curator wrote the duplicate report inside the skill it was auditing — a
+  self-referencing loop (#6).** `skills_audit.py` flags a skill whose lessons are
+  duplicated; the curator turned that flag into a new `## Leccion curada` block
+  *inside that same skill*; the auditor then counted the block as one more duplicate
+  and raised another flag. Measured in production: `avak-work-discipline-corrections`
+  accumulated **seven identical blocks** saying "this skill has duplicated lessons"
+  — five copies of one version and two of another — and grew to 97,194 B. The system
+  reported the defect by writing it into the defective file.
+
+  A flag whose `suggest` points at the audited skill no longer produces a write: the
+  plan marks it for review and `apply_plan` skips it, exactly as it already does for
+  `kind: surplus`. `tests/test_regresiones_audit.py` pins the behaviour: running the
+  auditor twice over a skill with known duplicates must not increase either the block
+  count or the file size.
 
 - **The curator failed silently when the configured knowledge sink was missing (#5).**
   With `KF_KNOWLEDGE_BACKEND` unset the default sink is `EXTERNAL_BACKEND = "gbrain"`,

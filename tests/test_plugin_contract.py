@@ -117,6 +117,11 @@ class TestHardRuleMultitenant(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_texto_por_default_y_texto_custom(self):
+        # El default se prueba SIN override: si el operador tiene KF_RULE_TEXT
+        # exportada (es configuracion de tenant, no del test), el entorno del que
+        # corre no puede decidir el resultado. setUp solo guarda y restaura; aca
+        # se limpia explicitamente para aislar el caso "texto por default".
+        os.environ.pop("KF_RULE_TEXT", None)
         res = kf_plugin._on_pre_llm()
         self.assertIn(kf_plugin.DEFAULT_RULE_TEXT, res["context"])
         os.environ["KF_RULE_TEXT"] = "Regla\\ndel tenant"
