@@ -336,6 +336,110 @@ class TestRuteoSkillExplicito(Base):
         self.assertIn("page", res[0], res)
 
 
+# ==================================================== KF-07: bucle del curador de duplicados
+class TestBucleDuplicados(Base):
+    """Una bandera de duplicados NUNCA debe escribir una leccion dentro de la skill
+    que origeno la bandera: esa leccion es otro duplicado y el bucle no cierra.
+
+    Fixture inventada en tempdir, sin nombres ni archivos reales del arbol de skills.
+    """
+
+    SKILL = "fixture-duplicados"
+    TS = "2026-12-05T03:00:00"
+
+    def _flag(self):
+        """Bandera identica en forma a la que skills_audit.py --flag levanta hoy."""
+        rec = {"ts": self.TS, "kind": "stale",
+               "deficit": "The skill %s has 10 duplicated lessons (20 repeated lines): the "
+                          "same lesson written more than once, probably by two writing loops."
+                          % self.SKILL,
+               "tried": "read the file modified today",
+               "suggest": "skill:%s — consolidate the duplicated lessons in a single one "
+                          "inside this skill" % self.SKILL,
+               "agent": "skills_audit", "status": "open"}
+        with open(os.path.join(self.flags_store, "2026-12.jsonl"), "a",
+                  encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        return rec
+
+    def _skill(self):
+        d = os.path.join(self.skills_dir, self.SKILL)
+        os.makedirs(d, exist_ok=True)
+        ruta = os.path.join(d, "SKILL.md")
+        with open(ruta, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("---\nname: %s\n---\n# fixture\n" % self.SKILL)
+        return ruta
+
+    def test_build_plan_marca_revisar_cuando_suggest_apunta_a_la_propia_skill(self):
+        """El deficit y el suggest citan la misma skill: accion 'revisar', no 'skill'."""
+        self._flag()
+        plan = cur.build_plan(30)
+        self.assertEqual(len(plan["items"]), 1, plan)
+        self.assertEqual(plan["items"][0]["action"], "revisar",
+                         "un duplicado apuntando a su propia skill no debe parchearla")
+        self.assertFalse(plan["items"][0]["requiere_changelog"])
+
+    def test_apply_plan_saltea_la_bandera_y_no_escribe_en_la_skill(self):
+        """apply_plan no escribe bloque 'Leccion curada' ni cierra la bandera."""
+        ruta = self._skill()
+        self._flag()
+        antes = os.path.getsize(ruta)
+        plan = cur.build_plan(30)
+        res = cur.apply_plan(plan["items"], dry_run=False)
+        self.assertEqual(len(res), 1, res)
+        self.assertTrue(res[0].get("skipped"), res)
+        self.assertEqual(os.path.getsize(ruta), antes, "la skill crecio: bucle abierto")
+        with open(ruta, encoding="utf-8") as fh:
+            self.assertNotIn("## Leccion curada", fh.read())
+        filas = []
+        for nombre in sorted(os.listdir(self.flags_store)):
+            if nombre.endswith(".jsonl"):
+                with open(os.path.join(self.flags_store, nombre), encoding="utf-8") as fh:
+                    filas += [json.loads(l) for l in fh if l.strip()]
+        self.assertEqual(filas[0]["status"], "open",
+                         "apply_plan cerro una bandera que no aplico")
+
+    def test_dos_corridas_del_auditor_no_incrementan_bloques_ni_tamano(self):
+        """Regla de aceptacion: repetir build+apply sobre duplicados conocidos es idempotente."""
+        ruta = self._skill()
+        self._flag()
+        antes = os.path.getsize(ruta)
+        for _ in range(2):
+            cur.apply_plan(cur.build_plan(30)["items"], dry_run=False)
+        with open(ruta, encoding="utf-8") as fh:
+            texto = fh.read()
+        self.assertEqual(texto.count("## Leccion curada"), 0, texto)
+        self.assertEqual(os.path.getsize(ruta), antes)
+
+    def test_apply_plan_saltea_tambien_si_recibe_un_item_envenenado(self):
+        """Defensa en profundidad: un plan viejo con action='skill' tampoco escribe."""
+        ruta = self._skill()
+        antes = os.path.getsize(ruta)
+        item = {"flag_ts": self.TS, "kind": "stale", "action": "skill",
+                "deficit": "The skill fixture-duplicados has 10 duplicated lessons",
+                "tried": "read the file modified today",
+                "target": "skill:fixture-duplicados — consolidate the duplicated lessons "
+                          "in a single one inside this skill"}
+        res = cur.apply_plan([item], dry_run=False)
+        self.assertTrue(res[0].get("skipped"), res)
+        self.assertEqual(os.path.getsize(ruta), antes)
+
+    def test_skill_distinta_sigue_parcheandose(self):
+        """No se rompe el ruteo valido: una bandera hacia OTRA skill si escribe."""
+        self._add("hueco procedimental en otra skill", ts="2026-12-05T04:00:00",
+                  kind="stale", suggest="skill:otra-skill — documentar")
+        d = os.path.join(self.skills_dir, "otra-skill")
+        os.makedirs(d)
+        with open(os.path.join(d, "SKILL.md"), "w", encoding="utf-8") as fh:
+            fh.write("---\nname: otra-skill\n---\n# otra\n")
+        plan = cur.build_plan(30)
+        self.assertEqual(plan["items"][0]["action"], "skill")
+        res = cur.apply_plan(plan["items"], dry_run=False)
+        self.assertIn("skill", res[0], res)
+        with open(os.path.join(d, "SKILL.md"), encoding="utf-8") as fh:
+            self.assertIn("## Leccion curada", fh.read())
+
+
 # ================================================================ R2: copias versionadas
 class TestDeDupCopiasDelRepo(Base):
     """Las copias del plugin que viven en el repo SON los mismos bytes."""

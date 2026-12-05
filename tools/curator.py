@@ -36,6 +36,46 @@ def _leer(ruta):
     with open(ruta, encoding="utf-8", errors="replace") as fh:
         return fh.read()
 
+def _nombre_skill(destino: str) -> str:
+    """Nombre de carpeta de un suggest 'skill:<nombre> ...', normalizado.
+
+    El productor (skills_audit) escribe 'skill:<nombre> — consolidar ...': solo el
+    primer token antes del guion/espacio es el nombre real de la skill.
+    """
+    texto = (destino or "").strip()
+    if not texto.lower().startswith("skill:"):
+        return ""
+    crudo = texto.split(":", 1)[1].strip().lower()
+    return re.split(r"[\s,;]|–|—|\.", crudo, maxsplit=1)[0].rstrip("-_")
+
+
+def _es_bucle_skill(deficit: str, suggest: str) -> bool:
+    """True si una bandera de DUPLICADOS pide arreglar dentro de la skill denunciada.
+
+    Es el bucle KF-07: skills_audit detecta 'The skill <nombre> has N duplicated
+    lessons' y sugiere 'skill:<nombre> — consolidate ...'. Escribir esa leccion
+    en <nombre> anade otro duplicado: el auditor vuelve a levantar la bandera y
+    el archivo crece cada noche. La accion correcta es 'revisar' (un humano
+    consolida), igual que surplus.
+
+    NO cubre banderas stale genericas hacia una skill: esas si deben parchearse
+    (KF-04). Exigir ademas evidencia de duplicados en el deficit evita matar el
+    ruteo legitimate.
+    """
+    nombre = _nombre_skill(suggest)
+    if not nombre:
+        return False
+    texto = (deficit or "").lower()
+    duplicados = ("duplicat" in texto or "repeated" in texto or
+                  "repetid" in texto or "duplicad" in texto)
+    if not duplicados:
+        return False
+    # Coincidencia como token: evita falsos positivos por substring ('skill-a'
+    # dentro de 'skill-ab'). El deficit del auditor dice "The skill <nombre> ...".
+    tokens = set(re.findall(r"[a-z0-9][a-z0-9_-]*", texto))
+    return nombre in tokens
+
+
 def build_plan(days=7):
     banderas = [b for b in fk.load(days) if b.get("status") == "open"]
     items, vistos = [], set()
@@ -52,7 +92,12 @@ def build_plan(days=7):
         # pagina: el bucle de duplicados no cerraba nunca.
         # kind=surplus (inventory, contract §3.5) carries a decision, not a content gap: the
         # auditor only detects, so the item is listed for review and nothing is published for it.
-        if kind == "surplus":
+        if _es_bucle_skill(b.get("deficit", ""), b.get("suggest", "")):
+            # KF-07: la bandera denuncia duplicados en la MISMA skill a la que
+            # quiere parchear. Escribir aqui cerraria el bucle: cada leccion es
+            # otro duplicado. Un humano consolida; apply_plan lo deja open.
+            action = "revisar"
+        elif kind == "surplus":
             action = "revisar"
         else:
             action = "skill" if (target.strip().lower().startswith("skill:")
@@ -65,7 +110,7 @@ def build_plan(days=7):
             "tried": b.get("tried", ""),
             "target": target,
             "action": action,
-            "requiere_changelog": kind != "surplus",
+            "requiere_changelog": kind != "surplus" and action != "revisar",
             "fuente": "bandera " + str(b.get("ts")),
         })
     return {
@@ -380,6 +425,13 @@ def apply_plan(items, dry_run=False):
     for it in items:
         ts = str(it.get("flag_ts") or "")
         destino_txt = str(it.get("target") or "")
+        # KF-07: defensa en profundidad. Un plan viejo o un item armado a mano
+        # con action='skill' tampoco debe escribir dentro de la skill denunciada:
+        # esa leccion seria un duplicado mas y el auditor levantaria otra bandera.
+        if _es_bucle_skill(str(it.get("deficit") or ""), destino_txt):
+            hechas.append({"skipped": True, "flag_ts": ts,
+                           "reason": "duplicado auto-referenciado: revision humana, sin escritura"})
+            continue
         # Contract §3.5: a surplus flag carries a decision (keep or archive), never a page and
         # never a skill patch. The item is skipped and the flag STAYS OPEN until the curator or a
         # human decides: closing here would claim a publish that never happened (§3.4 rule 2).
@@ -397,10 +449,8 @@ def apply_plan(items, dry_run=False):
             hit = None
             puntaje = 0
             if destino_explicito:
-                # "skill: <nombre> [— texto explicativo]" -> solo el primer token
-                # (nombre de carpeta) hasta un guion largo / espacio / coma
-                crudo = destino_txt.split(":", 1)[1].strip().lower()
-                nombre = re.split(r"[\s,;]|–|—|\.", crudo, 1)[0].rstrip("-_")
+                # "skill: <nombre> [— texto explicativo]" -> solo el nombre de carpeta.
+                nombre = _nombre_skill(destino_txt)
                 for c in glob.glob(os.path.join(_ruta("SKILLS_DIR"), nombre, "SKILL.md")) + \
                          glob.glob(os.path.join(_ruta("SKILLS_DIR"), "**", nombre, "SKILL.md"), recursive=True):
                     hit = c
