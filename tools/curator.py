@@ -9,6 +9,12 @@ entrada del agente curador, que corre de noche y deja changelog por cada edicion
 
 Reglas del metodo: el curador nunca corre en el turno del agente que trabaja, cada edicion lleva su
 fuente, y el resultado se audita con la deteccion de contradicciones del store.
+
+FASE PLAN (issue #5): antes de emitir UN SOLO item, la corrida valida el sumidero
+configurado (validar_sumidero). Si el backend o la ruta no existen, el error -con la
+ruta y las variables KF_KNOWLEDGE_BACKEND/KF_KNOWLEDGE_STORE- es la PRIMERA linea de
+salida y la corrida sale NON-ZERO (EXIT_SUMIDERO_INVALIDO), sin items impublicables y
+sin banderas tocadas. El default del repo no se cambia: el backend varia por instalacion.
 """
 import glob
 import re
@@ -21,11 +27,54 @@ import flag_knowledge as fk
 import kf_paths  # resolvedor unico de paths
 import kf_store  # adapter del destino del conocimiento (wiki | backend externo)
 
+# Codigo de salida de la fase plan cuando el sumidero configurado no existe (issue #5).
+EXIT_SUMIDERO_INVALIDO = 2
+
 
 def _leer(ruta):
     """Lee un archivo cerrándolo: el open(...).read() deja ResourceWarning y handles."""
     with open(ruta, encoding="utf-8", errors="replace") as fh:
         return fh.read()
+
+def _nombre_skill(destino: str) -> str:
+    """Nombre de carpeta de un suggest 'skill:<nombre> ...', normalizado.
+
+    El productor (skills_audit) escribe 'skill:<nombre> — consolidar ...': solo el
+    primer token antes del guion/espacio es el nombre real de la skill.
+    """
+    texto = (destino or "").strip()
+    if not texto.lower().startswith("skill:"):
+        return ""
+    crudo = texto.split(":", 1)[1].strip().lower()
+    return re.split(r"[\s,;]|–|—|\.", crudo, maxsplit=1)[0].rstrip("-_")
+
+
+def _es_bucle_skill(deficit: str, suggest: str) -> bool:
+    """True si una bandera de DUPLICADOS pide arreglar dentro de la skill denunciada.
+
+    Es el bucle KF-07: skills_audit detecta 'The skill <nombre> has N duplicated
+    lessons' y sugiere 'skill:<nombre> — consolidate ...'. Escribir esa leccion
+    en <nombre> anade otro duplicado: el auditor vuelve a levantar la bandera y
+    el archivo crece cada noche. La accion correcta es 'revisar' (un humano
+    consolida), igual que surplus.
+
+    NO cubre banderas stale genericas hacia una skill: esas si deben parchearse
+    (KF-04). Exigir ademas evidencia de duplicados en el deficit evita matar el
+    ruteo legitimate.
+    """
+    nombre = _nombre_skill(suggest)
+    if not nombre:
+        return False
+    texto = (deficit or "").lower()
+    duplicados = ("duplicat" in texto or "repeated" in texto or
+                  "repetid" in texto or "duplicad" in texto)
+    if not duplicados:
+        return False
+    # Coincidencia como token: evita falsos positivos por substring ('skill-a'
+    # dentro de 'skill-ab'). El deficit del auditor dice "The skill <nombre> ...".
+    tokens = set(re.findall(r"[a-z0-9][a-z0-9_-]*", texto))
+    return nombre in tokens
+
 
 def build_plan(days=7):
     banderas = [b for b in fk.load(days) if b.get("status") == "open"]
@@ -43,7 +92,12 @@ def build_plan(days=7):
         # pagina: el bucle de duplicados no cerraba nunca.
         # kind=surplus (inventory, contract §3.5) carries a decision, not a content gap: the
         # auditor only detects, so the item is listed for review and nothing is published for it.
-        if kind == "surplus":
+        if _es_bucle_skill(b.get("deficit", ""), b.get("suggest", "")):
+            # KF-07: la bandera denuncia duplicados en la MISMA skill a la que
+            # quiere parchear. Escribir aqui cerraria el bucle: cada leccion es
+            # otro duplicado. Un humano consolida; apply_plan lo deja open.
+            action = "revisar"
+        elif kind == "surplus":
             action = "revisar"
         else:
             action = "skill" if (target.strip().lower().startswith("skill:")
@@ -56,7 +110,7 @@ def build_plan(days=7):
             "tried": b.get("tried", ""),
             "target": target,
             "action": action,
-            "requiere_changelog": kind != "surplus",
+            "requiere_changelog": kind != "surplus" and action != "revisar",
             "fuente": "bandera " + str(b.get("ts")),
         })
     return {
@@ -285,6 +339,48 @@ def _store():
     return kf_store.build_store(backend, destino, skills_dir=_ruta("SKILLS_DIR"))
 
 
+def tienda_raiz_fallback() -> str:
+    """Ruta que SE HABRIA usado si la fabrica hubiera podido construirse (para el mensaje)."""
+    try:
+        nombre = kf_store.normalizar_backend(
+            (globals().get("KF_KNOWLEDGE_BACKEND") or "").strip()
+            or (globals().get("KF_DOMAIN_SINK") or "").strip())
+    except ValueError:
+        nombre = kf_store.EXTERNAL_BACKEND
+    return (kf_paths.wiki_dir() if nombre == "wiki" else kf_paths.external_store_dir())
+
+
+def validar_sumidero():
+    """Validacion de FASE PLAN (issue #5): el sumidero debe existir ANTES del plan.
+
+    Misma resolucion que usa la aplicacion (_store), pero aqui SOLO se inspecciona:
+    nunca escribe y nunca crea el destino. Si el backend no existe o la ruta no
+    existe, lanza ValueError con la ruta y las variables de entorno a arreglar
+    (KF_KNOWLEDGE_BACKEND / KF_KNOWLEDGE_STORE / KF_EXTERNAL_STORE_DIR).
+
+    El CLI la invoca ANTES de construir el plan y convierte el ValueError en un
+    error claro como PRIMERA linea de salida + exit non-zero (EXIT_SUMIDERO_INVALIDO),
+    sin emitir items impublicables (los 'OK SKILL' junto al 'ERROR no existe ...' del
+    bug medido) ni tocar banderas. No vive en apply_plan por decision del dueno: la
+    validacion es de fase plan; apply_plan conserva su fail-closed por item.
+    El default del repo NO se reemplaza por otro backend: varia por instalacion, aqui
+    solo se falla ruido y temprano cuando el destino falta.
+    """
+    if KF_DOMAIN_SINK not in _SINKS:
+        raise ValueError("KF_DOMAIN_SINK=%r no soportado (usa markdown, wiki, external o %s) "
+                         "| arregla KF_DOMAIN_SINK / KF_KNOWLEDGE_BACKEND"
+                         % (KF_DOMAIN_SINK, kf_store.EXTERNAL_BACKEND))
+    try:
+        tienda = _store()
+    except ValueError as exc:
+        ruta = (globals().get("KF_KNOWLEDGE_STORE") or "").strip() or tienda_raiz_fallback()
+        raise ValueError("%s | ruta: %s | arregla KF_KNOWLEDGE_BACKEND (wiki|%s) "
+                         "y/o KF_KNOWLEDGE_STORE"
+                         % (exc, ruta, kf_store.EXTERNAL_BACKEND)) from exc
+    kf_store.validar_destino(tienda.name, tienda.root)
+    return tienda
+
+
 def _slug(txt: str, ts: str) -> str:
     import re
     s = re.sub(r"[^a-z0-9]+", "-", (txt or "").lower()).strip("-")[:60]
@@ -329,6 +425,13 @@ def apply_plan(items, dry_run=False):
     for it in items:
         ts = str(it.get("flag_ts") or "")
         destino_txt = str(it.get("target") or "")
+        # KF-07: defensa en profundidad. Un plan viejo o un item armado a mano
+        # con action='skill' tampoco debe escribir dentro de la skill denunciada:
+        # esa leccion seria un duplicado mas y el auditor levantaria otra bandera.
+        if _es_bucle_skill(str(it.get("deficit") or ""), destino_txt):
+            hechas.append({"skipped": True, "flag_ts": ts,
+                           "reason": "duplicado auto-referenciado: revision humana, sin escritura"})
+            continue
         # Contract §3.5: a surplus flag carries a decision (keep or archive), never a page and
         # never a skill patch. The item is skipped and the flag STAYS OPEN until the curator or a
         # human decides: closing here would claim a publish that never happened (§3.4 rule 2).
@@ -346,10 +449,8 @@ def apply_plan(items, dry_run=False):
             hit = None
             puntaje = 0
             if destino_explicito:
-                # "skill: <nombre> [— texto explicativo]" -> solo el primer token
-                # (nombre de carpeta) hasta un guion largo / espacio / coma
-                crudo = destino_txt.split(":", 1)[1].strip().lower()
-                nombre = re.split(r"[\s,;]|–|—|\.", crudo, 1)[0].rstrip("-_")
+                # "skill: <nombre> [— texto explicativo]" -> solo el nombre de carpeta.
+                nombre = _nombre_skill(destino_txt)
                 for c in glob.glob(os.path.join(_ruta("SKILLS_DIR"), nombre, "SKILL.md")) + \
                          glob.glob(os.path.join(_ruta("SKILLS_DIR"), "**", nombre, "SKILL.md"), recursive=True):
                     hit = c
@@ -442,6 +543,17 @@ def main():
         n = mark_resolved(a.mark_resolved)
         print("banderas marcadas resueltas:", n)
         return
+    # FASE PLAN (issue #5): el sumidero se valida ANTES de construir el plan, asi que
+    # el error es la PRIMERA linea de salida y la corrida sale NON-ZERO. Antes el
+    # backend faltante fallaba por item ('ERROR no existe ...' intercalado entre
+    # 'OK SKILL') y el proceso aun asi salia 0: fallo parcial e invisible en el cron.
+    try:
+        validar_sumidero()
+    except ValueError as exc:
+        print("ERROR sumidero de conocimiento invalido: %s" % exc)
+        print("Plan detenido en fase plan: 0 items emitidos, 0 banderas tocadas. "
+              "Configura KF_KNOWLEDGE_BACKEND / KF_KNOWLEDGE_STORE y vuelve a correr.")
+        return EXIT_SUMIDERO_INVALIDO
     if a.apply:
         p = build_plan(a.days)
         if not p["items"]:
@@ -476,4 +588,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

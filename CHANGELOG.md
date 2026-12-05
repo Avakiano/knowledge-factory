@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The curator failed silently when the configured knowledge sink was missing (#5).**
+  With `KF_KNOWLEDGE_BACKEND` unset the default sink is `EXTERNAL_BACKEND = "gbrain"`,
+  so on an install where that system is absent the run printed
+  `ERROR no existe <store>/pages` interleaved with successful `OK SKILL` lines, never
+  closed the affected flags — and still exited 0. A partial failure that reads as green.
+
+  The plan phase now validates the sink before it emits a single item
+  (`curator.validar_sumidero` -> `kf_store.validar_destino`): an unknown backend, a
+  missing store root or a missing `pages/` directory abort the run, name the path and
+  `KF_KNOWLEDGE_BACKEND` / `KF_KNOWLEDGE_STORE` in the **first** lines of output, and
+  exit non-zero (`EXIT_SUMIDERO_INVALIDO = 2`). Separating the plan from `apply_plan`
+  fails loud and early; the repository default is untouched (the backend varies per
+  install) and `--mark-resolved` plus the library entry points keep their behaviour.
+
+### Added
+
+- `tests/test_issue5_plan_sink.py` — 14 unittest tests covering both sides of the
+  contract: invalid store / invalid backend / missing `pages/` exit non-zero naming the
+  path in the first lines (in-process and as a real subprocess), and a valid store keeps
+  the previous behaviour (exit 0 and the same plan JSON). All fixtures are tempdirs.
+
 ## [0.2.2] — 2026-12-04
 
 ### Fixed
